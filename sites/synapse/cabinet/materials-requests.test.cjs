@@ -618,3 +618,52 @@ test('ревью PR 634: набранная подпись сохраняетс�
   await f.click('[data-ask="message"]');f.el.querySelector('[data-ask-form]').elements.text.value = 'Вопрос';await f.submit('[data-ask-form]');
   assert.equal(sent(f, 'PATCH', '/reels/4').length, patches);assert.equal(sent(f, 'POST', '/requests').length, 2);
 });
+
+/* specs/354-montage-autocut: предложенная нарезка показывается списком «вырезано / оставлено»; любой отрезок переключается. */
+const autocutSegments = () => [{startMs:0,endMs:900,label:'✂ Пауза 0,9 с'},{startMs:900,endMs:2500,label:'✂ Дубль: Привет, я Лена'},
+  {startMs:2500,endMs:5000,label:'Привет, я Лена из студии'},{startMs:5000,endMs:6500,label:'✂ Пауза 1,5 с'},{startMs:6500,endMs:10000,label:'Делаем массаж'}];
+const autocutSource = (segmentsList = autocutSegments()) => {
+  const version = {version:1,mediaUrl:asset('a'),durationMs:10000,segments:segmentsList};
+  return {list:() => [summary({versionCount:1,openRequests:0,currentVersion:version})],
+    reel:(over={}) => full({...summary({versionCount:1,openRequests:0,currentVersion:version}),versions:[version],requests:[],edits:[],history:[],...over})};
+};
+
+test('№354: автонарезка — вырезанное выключено сразу, метки и сводка; отрезок можно вернуть; отправка обычным живым монтажом',async t=>{
+  const source=autocutSource();
+  const f=fixture({...source,respond:({method,path,body})=>{
+    if(method==='POST'&&path.endsWith('/live-edit')){const request={id:9,kind:'redo',status:'accepted',version:1,editId:12,clientRequestId:body.clientRequestId,createdAt:'2026-12-05T01:00:00Z'};
+      return {reel:source.reel({requests:[request],edits:[{id:12,baseVersion:1,status:'pending'}]}),request,edit:{id:12}};}
+  }});t.after(()=>f.w.close());await f.open();
+  same(f.live.proposal(autocutSegments()).map(t=>t.enabled),[false,false,true,false,true]);
+  const tag=i=>f.el.querySelector(`[data-live-row="${i}"] [data-live-cut]`)?.textContent||'';
+  assert.equal(tag(0),'Вырезано: пауза');assert.equal(tag(1),'Вырезано: дубль');assert.equal(tag(2),'');assert.equal(tag(3),'Вырезано: пауза');
+  assert.equal(f.el.querySelector('[data-live-toggle="enabled:1"]').textContent,'Убран');
+  assert.equal(f.el.querySelector('[data-live-toggle="enabled:2"]').textContent,'В ролике');
+  assert.match(f.el.querySelector('[data-autocut-summary]').textContent,/вырезано 3 \(пауз 2, дублей 1\), оставлено 2/);
+  assert.equal(f.el.querySelector('[data-live-save]').disabled,false,'предложение — уже правка к файлу версии');
+  await f.click('[data-live-toggle="enabled:1"]');
+  assert.equal(tag(1),'Оставлено');assert.match(f.el.querySelector('[data-autocut-summary]').textContent,/вырезано 2 \(пауз 2, дублей 0\), оставлено 3/);
+  await f.click('[data-live-reset]');
+  assert.equal(f.el.querySelector('[data-live-toggle="enabled:1"]').textContent,'Убран','«Вернуть как было» возвращает предложенную нарезку');
+  await f.click('[data-live-save]');
+  const body=sent(f,'POST','/live-edit')[0].body;
+  same(body.segments.map(s=>s.enabled),[false,false,true,false,true]);same(body.segments.map(s=>[s.startMs,s.endMs]),autocutSegments().map(s=>[s.startMs,s.endMs]));
+});
+
+test('№354: без разметки — «Предложить нарезку» вызывает автонарезку версии; 503 объясняется; читатель кнопки не видит',async t=>{
+  const empty=autocutSource([]),filled=autocutSource();let ready=false,unavailable=true;
+  const f=fixture({list:empty.list,reel:()=>ready?filled.reel():empty.reel(),respond:({method,path})=>{
+    if(method==='POST'&&path==='crm/autoposting/reels/4/versions/1/autocut'){
+      if(unavailable)throw Object.assign(new Error('Расшифровка на сервере не подключена'),{status:503});
+      ready=true;return {companyCode:'alpha',reelId:4,version:1,segments:autocutSegments(),autocut:{kept:2}};}
+  }});t.after(()=>f.w.close());await f.open();
+  assert.ok(f.el.querySelector('[data-live-empty]'));
+  await f.click('[data-autocut]');
+  assert.match(f.el.querySelector('[data-autocut-status]').textContent,/Расшифровка на сервере пока не подключена/);
+  assert.equal(f.el.querySelector('[data-live-empty]')!==null,true,'разметка не появилась');
+  unavailable=false;await f.click('[data-autocut]');await settle();
+  assert.equal(sent(f,'POST','/versions/1/autocut').length,2);same(sent(f,'POST','/versions/1/autocut')[1].body,{});
+  assert.equal(f.el.querySelector('[data-live-empty]'),null);assert.ok(f.el.querySelector('[data-autocut-summary]'));
+  const reader=fixture({permissions:['autoposting.view'],list:empty.list,reel:empty.reel});t.after(()=>reader.w.close());await reader.open();
+  assert.equal(reader.el.querySelector('[data-autocut]'),null);
+});

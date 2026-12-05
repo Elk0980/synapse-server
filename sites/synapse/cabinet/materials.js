@@ -140,6 +140,10 @@ const requestId = () => `mt-${Date.now().toString(36)}-${Math.random().toString(
 const liveOps = {
   /* specs/232: разметка версии может пометить отрезок «не в ролике» / «без звука» — это исходное состояние. */
   initial: segments => segments.map(item => ({enabled: item?.enabled !== false, sound: item?.sound !== false})),
+  /* specs/354: автонарезка помечает вырезанное подписью «✂ Пауза …» / «✂ Дубль: …». Файл версии содержит всё,
+     поэтому предложение — исходное положение переключателей; отправка идёт обычным «живым монтажом». */
+  reason: label => typeof label !== "string" ? "" : label.startsWith("✂ Пауза ") ? "pause" : label.startsWith("✂ Дубль: ") ? "duplicate" : "",
+  proposal: segments => segments.map(item => ({enabled: item?.enabled !== false && !liveOps.reason(item?.label), sound: item?.sound !== false})),
   changed: (toggles, segments) => segments
     ? toggles.some((item, i) => item.enabled !== (segments[i]?.enabled !== false) || item.sound !== (segments[i]?.sound !== false))
     : toggles.some(item => !item.enabled || !item.sound),
@@ -214,6 +218,8 @@ function create(el, ctx) {
     ask: (id, body) => ctx.api.post(`crm/autoposting/reels/${id}/requests`, body),
     cancelAsk: (id, request) => ctx.api.post(`crm/autoposting/reels/${id}/requests/${request}/cancel`, {}),
     liveEdit: (id, body) => ctx.api.post(`crm/autoposting/reels/${id}/live-edit`, body),
+    /* specs/354: автонарезка исходника по расшифровке; сохраняет разметку версии. */
+    autocut: (id, version) => ctx.api.post(`crm/autoposting/reels/${id}/versions/${version}/autocut`, {}),
     problem: (id, body) => ctx.api.post(`crm/autoposting/reels/${id}/problems`, body)
   };
   /* Дополнительные данные необязательны: без плана или публикаций экран показывает ролики как есть. */
@@ -870,7 +876,7 @@ function create(el, ctx) {
     const key = `${reel.key}:${version?.version}:${segments.map(s => `${s.startMs}-${s.endMs}`).join(",")}`;
     if (!state.live || state.live.key !== key) {
       let draft;try {draft = JSON.parse(sessionStorage.getItem(montageDraftKey(key)) || "null");} catch (_) {}
-      const toggles = Array.isArray(draft?.toggles) && draft.toggles.length === segments.length && draft.toggles.every(t => typeof t.enabled === "boolean" && typeof t.sound === "boolean") ? draft.toggles : liveOps.initial(segments);
+      const toggles = Array.isArray(draft?.toggles) && draft.toggles.length === segments.length && draft.toggles.every(t => typeof t.enabled === "boolean" && typeof t.sound === "boolean") ? draft.toggles : liveOps.proposal(segments);
       state.live = {key,segments,toggles,notes:Array.isArray(draft?.notes) ? draft.notes.slice(0,20) : [],pending:draft?.pending || null,muted:false,id:draft?.id || null,wishDraft:draft?.wishDraft || null};
     }
     if (state.live.pending && reel.requests?.some(r=>r.clientRequestId===state.live.pending.clientRequestId)) {
@@ -892,15 +898,34 @@ function create(el, ctx) {
     }
     return r.reply || r.statusLabel || "";
   }
+  /* specs/354: сводка автонарезки — «вырезано / оставлено» по текущим переключателям. */
+  function autocutSummary(live) {
+    const marked = live.segments.map(s => liveOps.reason(s.label));if (!marked.some(Boolean)) return "";
+    const cut = live.toggles.filter(t => !t.enabled).length, kept = live.toggles.length - cut;
+    const pauses = marked.filter((why, i) => why === "pause" && !live.toggles[i].enabled).length, dups = marked.filter((why, i) => why === "duplicate" && !live.toggles[i].enabled).length;
+    return `<p class="muted mt-hint" data-autocut-summary>Автонарезка: вырезано ${cut} (пауз ${pauses}, дублей ${dups}), оставлено ${kept}. Любой отрезок можно вернуть или убрать.</p>`;
+  }
+  async function runAutocut() {
+    const reel = state.open, version = currentVersion()?.version ?? state.version;if (state.busy || !reel?.id || !version) return;
+    const key = reel.key;state.busy = true;setText("[data-autocut-status]", "Готовим нарезку…");
+    try {
+      await api.autocut(reel.id, version);if (ctx.signal.aborted || state.open?.key !== key) return;
+      state.busy = false;await reloadOpen("Нарезка предложена: проверьте вырезанное и отправьте монтажёру.");
+    } catch (error) {
+      if (ctx.signal.aborted || state.open?.key !== key) return;
+      setText("[data-autocut-status]", error?.status === 503 ? "Расшифровка на сервере пока не подключена. Нарезку подготовит агент монтажа." : "Не удалось предложить нарезку: " + (error?.message || "ошибка сети"));
+    } finally {state.busy = false;}
+  }
   function liveHtml(reel, version) {
     if (!fresh(reel)) return "";
     const live = liveFor(reel, version), head = `<h3>1. Фразы</h3>`;
-    if (!live.segments.length) return `<section class="mt-live" data-live-box>${head}<p class="muted" data-live-empty>Отрезки появятся после разметки ролика.</p>${montageState(reel,version) ? `<div class="mt-submit-bar" data-live-actions><p class="mt-status" role="status" data-live-status>${esc(montageState(reel,version))}</p></div>` : ''}</section>`;
+    if (!live.segments.length) return `<section class="mt-live" data-live-box>${head}<p class="muted" data-live-empty>Отрезки появятся после разметки ролика.</p>${canEdit ? `<p><button type="button" class="plain-button" data-autocut${state.busy ? " disabled" : ""}>Предложить нарезку</button></p><p class="mt-status" role="status" data-autocut-status></p>` : ""}${montageState(reel,version) ? `<div class="mt-submit-bar" data-live-actions><p class="mt-status" role="status" data-live-status>${esc(montageState(reel,version))}</p></div>` : ''}</section>`;
     const changed = liveChanged(live), request = montageRequest(reel, version), waiting = ["accepted","in_progress"].includes(request?.status);
     const locked = Boolean(live.pending || waiting || state.busy);
     const row = (item, i) => {
-      const t = live.toggles[i];
-      return `<li class="mt-live__row${t.enabled ? "" : " is-off"}" data-live-row="${i}"><button type="button" class="mt-live__name" data-live-seek="${i}" title="Действия с фразой"><b>${i + 1}</b> ${item.label ? esc(item.label) + " " : ""}<span class="muted">${mmss(item.startMs)}–${mmss(item.endMs)}</span></button>
+      const t = live.toggles[i], why = liveOps.reason(item.label);
+      const mark = why ? `<span class="mt-live__cut" data-live-cut="${why}">${t.enabled ? "Оставлено" : why === "pause" ? "Вырезано: пауза" : "Вырезано: дубль"}</span> ` : "";
+      return `<li class="mt-live__row${t.enabled ? "" : " is-off"}" data-live-row="${i}"><button type="button" class="mt-live__name" data-live-seek="${i}" title="Действия с фразой"><b>${i + 1}</b> ${mark}${item.label ? esc(item.label) + " " : ""}<span class="muted">${mmss(item.startMs)}–${mmss(item.endMs)}</span></button>
         ${canEdit ? `<span class="mt-live__switch"><button type="button" class="plain-button mt-live__btn" data-live-toggle="enabled:${i}" aria-pressed="${t.enabled}" title="${t.enabled ? "Убрать фразу из ролика" : "Добавить фразу в ролик"}"${locked ? " disabled" : ""}>${t.enabled ? "В ролике" : "Убран"}</button>
         <button type="button" class="plain-button mt-live__btn" data-live-toggle="sound:${i}" aria-pressed="${t.enabled && t.sound}" title="${t.sound ? "Выключить звук у фразы" : "Включить звук у фразы"}"${t.enabled && !locked ? "" : " disabled"}>${t.sound ? "Со звуком" : "Без звука"}</button></span>` : ""}</li>`;
     };
@@ -912,7 +937,7 @@ function create(el, ctx) {
     const phraseChanges = liveOps.changed(live.toggles, live.segments);
     return `<section class="mt-live" data-live-box>${head}
       <details class="mt-live__help"><summary aria-label="Помощь по фразам">?</summary><p class="muted mt-hint">Фраза — действия и пожелание; динамик — звук; − убрать, + вернуть.</p></details>
-      <ol class="mt-live__list" data-live-list>${live.segments.map(row).join("")}</ol>
+      ${autocutSummary(live)}<ol class="mt-live__list" data-live-list>${live.segments.map(row).join("")}</ol>
       ${canEdit ? `<h3>2. Пожелания к монтажу</h3><div class="mt-wish-tiles">${WISHES.map(w => `<button type="button" class="plain-button" data-wish-type="${w.type}"${locked ? " disabled" : ""}>${w.label}</button>`).join("")}</div>
       <h3>Что поменять (${live.notes.length + (phraseChanges ? 1 : 0)})</h3><ul class="mt-wish-list" data-wish-list>${phraseChanges ? `<li data-phrase-changes>Убрано фраз: ${removed}, добавлено: ${added}, без звука: ${silent}${voiced ? ', возвращён звук: '+voiced : ''}</li>` : ""}${live.notes.map((n,i) => `<li><span>${esc(wishLine(n))}</span><button type="button" class="plain-button" data-wish-remove="${i}" aria-label="Удалить пожелание ${i+1}"${locked ? " disabled" : ""}>×</button></li>`).join("")}</ul>${changed ? "" : `<p class="muted mt-hint">Пока без изменений. Выберите фразы или добавьте пожелание.</p>`}` : ""}
       <div class="mt-submit-bar" data-live-actions><p class="mt-status" role="status" data-live-status>${esc(montageState(reel,version))}${live.pending ? " Результат отправки пока неизвестен. Черновик сохранён; повторите отправку." : ""}</p>
@@ -1403,6 +1428,7 @@ function create(el, ctx) {
     else if (target.hasAttribute("data-requests-refresh")) void reloadOpen("Обновлено.");
     else if (target.dataset.liveToggle) toggleLive(target.dataset.liveToggle);
     else if (target.hasAttribute("data-live-save")) void saveLive();
+    else if (target.hasAttribute("data-autocut")) void runAutocut();
     else if (target.hasAttribute("data-playback-retry")) {
       const player=el.querySelector('[data-player]'),preview=sb.reelPlayback?.get(player);
       if(preview&&(!preview.ready||preview.fallback))preview.retry();else if(player){player.load();playVideo(player);}
@@ -1424,7 +1450,7 @@ function create(el, ctx) {
     else if (target.dataset.wishType) {wishOpener=target;openWish(target.dataset.wishType);}
     else if (target.hasAttribute("data-wish-close")) closeWish();
     else if (target.hasAttribute("data-wish-remove")) {if (state.live&&!state.live.pending&&!state.busy) {state.live.notes.splice(Number(target.dataset.wishRemove),1);state.live.id=null;storeLive();renderLive();}}
-    else if (target.hasAttribute("data-live-reset")) {if (state.live&&!state.live.pending&&!state.busy) {state.live.toggles=liveOps.initial(state.live.segments);state.live.notes=[];state.live.inspect=null;state.live.id=null;state.live.wishDraft=null;wishDraft=null;storeLive();renderLive();}}
+    else if (target.hasAttribute("data-live-reset")) {if (state.live&&!state.live.pending&&!state.busy) {state.live.toggles=liveOps.proposal(state.live.segments);state.live.notes=[];state.live.inspect=null;state.live.id=null;state.live.wishDraft=null;wishDraft=null;storeLive();renderLive();}}
   });
   el.addEventListener("submit", event => {
     if (event.target.matches?.("[data-wish-form]")) {event.preventDefault();addWish(event.target);}
