@@ -30,7 +30,7 @@ const NOTE_LABELS={font:'Шрифт и титры',transition:'Переход',v
 const OPTION_LABELS={larger:'крупнее',smaller:'мельче',style:'другой стиль',none:'убрать титры',cut:'резкая склейка',smooth:'плавно',zoom:'приближение',louder:'громче',quieter:'тише',add:'добавить',remove:'убрать',overlay:'показать',text:''};
 const notesText=notes=>notes.map(n=>`${n.from?`Фразы ${n.from}${n.to!==n.from?'–'+n.to:''}: `:''}${NOTE_LABELS[n.type]} — ${OPTION_LABELS[n.option]}${n.text?' '+n.text:''}`).join('; ');
 
-function createReelRequests(db,{core,autoposting,maxMs,maxClips,executor}){
+function createReelRequests(db,{core,autoposting,maxMs,maxClips,executor,transcriber=null}){
   const problems=require('./reel-problems').createReelProblems(db,{core});
   const addColumns=(table,columns)=>{const have=new Set(db.prepare(`PRAGMA table_info(${table})`).all().map(column=>column.name));
     for(const [name,type] of columns)if(!have.has(name))db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${type}`);};
@@ -155,6 +155,29 @@ function createReelRequests(db,{core,autoposting,maxMs,maxClips,executor}){
       if(!same)db.prepare('UPDATE reel_versions SET segments=? WHERE reel_id=? AND version=?').run(JSON.stringify(list),row.id,version.version);
       return summaryOnly?getSegments(code,id,versionNumber):core.full(owner,row.id);
     });
+  }
+  /* specs/354: автонарезка по расшифровке whisper. Пишет только через setSegments с ревизией; существующую разметку
+     заменяет лишь по явному replace. Вырезанное помечено в подписи «✂ …», сами отрезки остаются «в ролике». */
+  async function autocut(code,id,versionNumber,body){
+    const owner=company(db,code),row=core.rowFor(owner,id);
+    object(body,['transcript','options','expectedRevision','replace']);
+    if(body.replace!==undefined&&typeof body.replace!=='boolean')fail(400,'replace — true или false');
+    if(body.expectedRevision!==undefined&&(typeof body.expectedRevision!=='string'||!/^[a-f0-9]{64}$/.test(body.expectedRevision)))fail(400,'Некорректная ревизия отрезков');
+    const autocutModule=require('./reel-materials-autocut'),options=autocutModule.optionsOf(body.options);
+    const version=core.liveVersion(row.id,versionNumber);if(!version)fail(404,'Версия ролика не найдена','NOT_FOUND');
+    const existing=storedSegments(version);
+    if(existing&&body.replace!==true)fail(409,'У версии уже есть разметка. Чтобы заменить её автонарезкой, передайте replace и ревизию.','SEGMENTS_EXIST');
+    if(existing&&body.expectedRevision===undefined)fail(400,'Для замены разметки нужна ревизия: прочитайте версию заново','SEGMENTS_REVISION_REQUIRED');
+    const revision=body.expectedRevision??segmentRevision(version);
+    let transcript=body.transcript;
+    if(transcript===undefined){
+      if(!transcriber)fail(503,'Расшифровка на сервере не подключена. Передайте готовую расшифровку whisper.','TRANSCRIBER_UNAVAILABLE');
+      try{transcript=await transcriber({mediaUrl:version.media_url,companyCode:owner.code,reelId:row.id,version:version.version});}
+      catch{fail(502,'Расшифровка не получилась. Разметка не изменена.','TRANSCRIBE_FAILED');}
+    }
+    const proposal=autocutModule.proposeCuts(transcript,{durationMs:version.duration_ms,maxClips,maxMs,...options});
+    const saved=setSegments(code,id,versionNumber,{segments:proposal.segments,expectedRevision:revision},{summaryOnly:true});
+    return {...saved,autocut:{...proposal.summary,cut:proposal.cut}};
   }
   /* «Живой монтаж»: переключатели по отрезкам → EDL v1. Видео и звук строит сервер из включённых отрезков в исходном
      порядке, поэтому перестановка и подрезка невозможны. Рендера нет: правку забирает агент монтажа. */
@@ -375,6 +398,6 @@ function createReelRequests(db,{core,autoposting,maxMs,maxClips,executor}){
     return {...out,...extra,openRequests:requests.filter(item=>!FINAL.includes(item.status)).length,requests,history:historyOf(owner,row),problemReports:problems.list(owner,row.id)};
   }
   return {REVIEW_FIELDS,reviewOf,saveReview,ownText,segmentsOf,decorate,hughEntries,
-    api:{createRequest,cancelRequest,requestQueue,replyRequest:reply,getSegments,setSegments,liveEdit,reportProblem:problems.report}};
+    api:{createRequest,cancelRequest,requestQueue,replyRequest:reply,getSegments,setSegments,autocut,liveEdit,reportProblem:problems.report}};
 }
 module.exports={createReelRequests,REQUEST_KINDS:KINDS,REQUEST_STATUSES:STATUSES,DECISIONS};

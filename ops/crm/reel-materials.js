@@ -102,7 +102,9 @@ function edl(value,durationMs){
 }
 
 function createReelMaterials(db,{autoposting,information,mentor,now=Date.now,mediaOrigins=process.env.PUBLISHING_ASSET_ORIGINS||DEFAULT_MEDIA_ORIGINS,
-  notificationsEnabled=process.env.MONTAGE_NOTIFICATIONS_ENABLED==='1'}={}){
+  notificationsEnabled=process.env.MONTAGE_NOTIFICATIONS_ENABLED==='1',
+  /* specs/354: расшифровка исходника для автонарезки; без REEL_WHISPER_COMMAND — null (готовую расшифровку передаёт агент). */
+  transcriber=require('./reel-materials-autocut').createCommandTranscriber()}={}){
   const allowedOrigins=mediaOriginsOf(mediaOrigins);
   /* specs/231: подпись, отметка, история, просьбы агенту и отрезки версий — в reel-requests.js; создаётся ниже, после таблиц. */
   let ext=null;
@@ -491,7 +493,7 @@ function createReelMaterials(db,{autoposting,information,mentor,now=Date.now,med
     return {companyCode:owner.code.toLowerCase(),authorId:Number(author),entries:entries.map(entry=>notificationsEnabled&&entry.from==='hugh'?
       {...entry,text:entry.text.slice(0,3800)+`\n/cabinet.html#content/materials/reel/${entry.reelId}?company=${encodeURIComponent(owner.code.toLowerCase())}`}:entry)};
   }
-  ext=createReelRequests(db,{autoposting,maxMs:MAX_MS,maxClips:MAX_CLIPS,executor:MONTAGE_EXECUTOR,
+  ext=createReelRequests(db,{autoposting,maxMs:MAX_MS,maxClips:MAX_CLIPS,executor:MONTAGE_EXECUTOR,transcriber,
     core:{rowFor,liveVersion,transaction,requestEdit,cancelEdit,createPublication,full:(owner,id)=>reelDto(rowAny(owner,id),owner,true)}});
   const notifications=require('./reel-notifications').createReelNotifications(db,{enabled:notificationsEnabled});
   return {list,get,archive,restore,archiveVersion,restoreVersion,create,update,requestEdit,cancelEdit,createPublication,queue,claim,addVersion,hughLog,...ext.api,...notifications};
