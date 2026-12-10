@@ -290,6 +290,25 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(runs=runs), self.assertRaises(ValueError):
                 self.run_ci([runs])
 
+    def test_ci_rerun_supersedes_cancelled_run(self):
+        old = {'id': 1, 'name': 'guard-tests', 'status': 'completed', 'conclusion': 'cancelled'}
+        new = {'id': 2, 'name': 'guard-tests', 'status': 'completed', 'conclusion': 'success'}
+        self.assertEqual(self.run_ci([[new, old]]), ['guard-tests'])
+        with self.assertRaises(ValueError):
+            self.run_ci([[{**old, 'id': 3}, {**new, 'id': 2}]])
+
+    def test_unprivileged_selftest_does_not_wait_for_ci(self):
+        event = {'pull_request': {'number': 1, 'head': {'sha': 'a' * 40}}}
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'event.json'
+            path.write_text(json.dumps(event), encoding='utf-8')
+            for argv, wait in ((['guard', '--event', str(path), '--repo', 'owner/repo'], False),
+                               (['guard', '--event', str(path), '--repo', 'owner/repo', '--publish-status'], True)):
+                with patch('sys.argv', argv), patch.object(guard, 'publish_status'), \
+                        patch.object(guard, 'check_remote', return_value={'files': 1}) as check:
+                    guard.main()
+                    self.assertEqual(check.call_args.kwargs, {'wait': wait})
+
     def test_trusted_workflow_can_read_checks_and_wait(self):
         workflow = (ROOT / '.github/workflows/protect-prod-sites.yml').read_text(encoding='utf-8')
         self.assertIn('checks: read', workflow)

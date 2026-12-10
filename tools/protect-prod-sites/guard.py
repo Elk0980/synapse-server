@@ -291,7 +291,15 @@ def wait_for_ci(repo, sha, timeout=1080, settle=90, interval=20, sleep=time.slee
     start = clock()
     while True:
         data = fetch_json(repo, '/commits/' + sha + '/check-runs?per_page=100')
-        runs = [run for run in data.get('check_runs', []) if run.get('name') not in SELF_CHECKS]
+        latest = {}
+        for run in data.get('check_runs', []):
+            name = run.get('name')
+            if name in SELF_CHECKS:
+                continue
+            # A re-run supersedes an older cancelled/failed run of the same check.
+            if name not in latest or run.get('id', 0) > latest[name].get('id', 0):
+                latest[name] = run
+        runs = list(latest.values())
         failed = sorted({run.get('name', '?') for run in runs
                          if run.get('status') == 'completed' and run.get('conclusion') not in GREEN})
         if failed:
@@ -314,7 +322,7 @@ def fetch_json(repo, endpoint):
         return json.load(response)
 
 
-def check_remote(repo, number, expected_sha):
+def check_remote(repo, number, expected_sha, wait=True):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo) or not str(number).isdigit():
         raise ValueError('Некорректный репозиторий/PR')
     endpoint = '/pulls/' + str(number)
@@ -333,7 +341,7 @@ def check_remote(repo, number, expected_sha):
     if admission_state(latest) != admission_state(pr):
         raise ValueError('PR изменился во время проверки; повторите CI')
     result = evaluate(latest, files, expected_sha)
-    if result['needsGreenCi']:
+    if result['needsGreenCi'] and wait:
         result['greenChecks'] = wait_for_ci(repo, expected_sha)
     return result
 
@@ -380,7 +388,9 @@ def main():
     if args.publish_status:
         publish_status(args.repo, sha, 'pending')
     try:
-        result = check_remote(args.repo, pr['number'], sha)
+        # Only the trusted status publisher waits for CI; the unprivileged
+        # self-test must not wait on itself.
+        result = check_remote(args.repo, pr['number'], sha, wait=args.publish_status)
     except Exception:
         if args.publish_status:
             publish_status(args.repo, sha, 'failure')
