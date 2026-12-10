@@ -24,7 +24,8 @@ function files(dir = ROOT, out = []) {
 }
 const rel = (file) => path.relative(ROOT, file).replace(/\\/g, '/');
 const publicFiles = files();
-const pages = publicFiles.filter((file) => file.endsWith('.html'));
+const { isServiceFile } = require('./service-files.cjs');
+const pages = publicFiles.filter((file) => file.endsWith('.html') && !isServiceFile(file));
 
 /* Блок сайта из Caddyfile с учётом вложенных фигурных скобок. */
 function caddyBlock(source, address) {
@@ -163,4 +164,9 @@ test('логотип: оригинальные PNG клиента в шапке 
   assert.match(css, /\.brand img\.brand-logo\{width:220px;height:auto/, 'шапка масштабируется по ширине без искажения');
   assert.match(css, /\.footer-logo\{width:auto;height:54px;aspect-ratio:1026\/397/, 'подвал сохраняет пропорцию');
   assert.ok(!read(path.join(ROOT, 'assets', 'app.js')).includes('logo-dark.svg'), 'разметка Organization ссылается на PNG');
+});
+
+test('Яндекс Вебмастер: файл подтверждения прав palitra-love.ru лежит в корне сайта', () => {
+  const html = read(path.join(ROOT, 'yandex_8ca1506e848a9732.html'));
+  assert.match(html, /<body>Verification: 8ca1506e848a9732<\/body>/);
 });

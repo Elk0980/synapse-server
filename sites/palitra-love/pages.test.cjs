@@ -22,7 +22,7 @@ function pages(dir = ROOT, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const full = path.join(dir, entry.name);
     if (entry.isDirectory() && entry.name !== 'assets' && entry.name !== 'data') pages(full, out);
-    else if (entry.isFile() && entry.name.endsWith('.html')) out.push(full);
+    else if (entry.isFile() && entry.name.endsWith('.html') && !require('./service-files.cjs').isServiceFile(entry.name)) out.push(full);
   }
   return out;
 }

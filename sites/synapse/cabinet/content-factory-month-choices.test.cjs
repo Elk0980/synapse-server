@@ -274,14 +274,16 @@ test('вопрос month.formats ведёт в пожелания нужного
 });
 
 test('переход из вопроса для другой компании не применяется; month.platforms подсвечивает площадки', async () => {
-  const f = page({srv: server({months: {'2026-12': {revision: 1, inputs: {...LEGACY}}}})}); try {
-    f.w.location.hash = 'content-factory/settings?company=two&month=2026-12&focus=formats';
+  // Месяц из ссылки не должен совпадать с текущим, иначе проверка «не применяется» бессмысленна.
+  const now = new Date().toISOString().slice(0, 7); const M = now === '2026-10' ? '2026-09' : '2026-10';
+  const f = page({srv: server({months: {[M]: {revision: 1, inputs: {...LEGACY}}}})}); try {
+    f.w.location.hash = `content-factory/settings?company=two&month=${M}&focus=formats`;
     await f.render();
-    assert.notEqual(f.q('#cf-month').value, '2026-12');
+    assert.notEqual(f.q('#cf-month').value, M);
     assert.equal(f.qa('.cf-focus').length, 0);
-    f.w.location.hash = 'content-factory/settings?company=one&month=2026-12&focus=platforms';
+    f.w.location.hash = `content-factory/settings?company=one&month=${M}&focus=platforms`;
     await f.render();
-    assert.equal(f.q('#cf-month').value, '2026-12');
+    assert.equal(f.q('#cf-month').value, M);
     assert.ok(f.q('[data-cf-choice="platforms"]').classList.contains('cf-focus'));
     assert.match(f.state(), /Уточните площадки и объём месяца/);
     assert.deepEqual(f.srv.writes(), []);

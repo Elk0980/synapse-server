@@ -531,7 +531,9 @@
     alvi: { name: 'ALVI', url: 'https://alvi.synapsebusiness.ru', zones: ['promo', 'hero-0', 'hero-1', 'hero-3', 'hero-5', 'hero-7'], heroes: ['hero-0', 'hero-1', 'hero-3', 'hero-5', 'hero-7'] },
     avokado: { name: 'Авокадо', url: 'https://avokado.synapsebusiness.ru', zones: ['top', 'pain', 'method-0', 'method-1', 'method-2', 'method-3', 'method-4', 'method-5', 'price', 'certificate', 'contacts', 'finale'], heroes: [] },
     avokado2: { name: 'Авокадо2', url: 'https://avokado2.synapsebusiness.ru', zones: ['top', 'pain', 'method-0', 'method-1', 'method-2', 'method-3', 'method-4', 'method-5', 'price', 'certificate', 'contacts', 'finale'], heroes: [], priceSite: 'avokado' },
-    avokado3: { name: 'Авокадо3', url: 'https://avokado3.synapsebusiness.ru', zones: ['top', 'pain', 'method-0', 'method-1', 'method-2', 'method-3', 'method-4', 'method-5', 'price', 'certificate', 'contacts', 'finale'], heroes: [], priceSite: 'avokado' }
+    avokado3: { name: 'Авокадо3', url: 'https://avokado3.synapsebusiness.ru', zones: ['top', 'pain', 'method-0', 'method-1', 'method-2', 'method-3', 'method-4', 'method-5', 'price', 'certificate', 'contacts', 'finale'], heroes: [], priceSite: 'avokado' },
+    /* Черновик в рабочей копии: поля находит скрипт страницы (/_synapse/site-edit.js), прайса нет. */
+    nebo: { name: 'Небо', url: 'https://nebo-draft-1.synapsebusiness.ru', zones: [], heroes: [], autoFields: true, noPrice: true, filesEditor: '/site-files.html?site=site-77e4e3404d3af8980796' }
   };
   const requestedSite = params.get('site') || 'alvi';
   if (!SITES[requestedSite]) {
@@ -542,7 +544,13 @@
   const siteId = requestedSite;
   const siteConfig = SITES[siteId];
   /* Старый ?site=https://… остаётся локальным override; новый явный вариант — ?url=. */
-  const SITE = (params.get('url') || (SITES[requestedSite] ? siteConfig.url : requestedSite)).replace(/\/$/, '');
+  /* Для сайтов с автополями чужой ?url= не принимаем: страница сама присылает поля в документ. */
+  const urlOverride = (() => {
+    const u = params.get('url'); if (!u) return '';
+    if (!siteConfig.autoFields) return u;
+    try { const h = new URL(u).hostname; return /(^|\.)synapsebusiness\.ru$|^(localhost|127\.0\.0\.1)$/.test(h) ? u : ''; } catch (_) { return ''; }
+  })();
+  const SITE = (urlOverride || (SITES[requestedSite] ? siteConfig.url : requestedSite)).replace(/\/$/, '');
   const API_BASE = (params.get('api') || '').replace(/\/$/, '');
   const API = API_BASE + '/content/' + siteId + '/site';
   const ASSETS = API_BASE + '/content/' + siteId + '/assets';
@@ -553,6 +561,16 @@
   const barLinks = document.querySelectorAll('.ed-bar a');
   barLinks[0].href = 'price-editor.html?site=' + (siteConfig.priceSite || siteId);
   barLinks[1].href = SITE + '/';
+  if (siteConfig.autoFields) {
+    const kind = 'тексты и картинки';
+    document.title = 'Редактор сайта ' + siteConfig.name + ' — ' + kind;
+    document.querySelector('.ed-bar__title').firstChild.nodeValue = 'Редактор сайта ' + siteConfig.name + ' — ' + kind;
+    document.querySelectorAll('#ed-promo').forEach((b) => { b.hidden = true; b.style.display = 'none'; });
+  }
+  if (siteConfig.noPrice) {
+    if (siteConfig.filesEditor) { barLinks[0].href = siteConfig.filesEditor; barLinks[0].textContent = 'Файлы сайта'; }
+    else barLinks[0].hidden = true;
+  }
   if (!['alvi', 'avokado3'].includes(siteId)) document.querySelector('#ed-promo').hidden = true;
   const KEY_STORAGE = 'synapse_content_key';
   const FONTS = ['Lora', 'Cormorant Garamond', 'Playfair Display', 'Noto Serif', 'Manrope', 'Montserrat', 'Nunito'];
@@ -607,7 +625,11 @@
   window.addEventListener('message', (e) => {
     if (e.origin !== SITE_ORIGIN) return;
     const m = e.data || {};
-    if (m.type === 'alvi-edit-ready') { frameReady = true; pushDoc(); pushView(); const hint = $('#ed-frame-hint'); if (hint) { hint.textContent = 'Клик — выбрать объект, потянуть курсором — переместить, двойной клик — править текст (Esc — выйти из текста); ↔ у края — ширина. Холст двигается за пустое поле или с зажатым пробелом; масштаб — Ctrl + колесо.'; setTimeout(() => hint.remove(), 9000); } }
+    if (m.type === 'alvi-edit-ready') { frameReady = true; pushDoc(); pushView(); const hint = $('#ed-frame-hint'); if (hint && siteConfig.autoFields) { hint.textContent = 'Клик — выбрать текст или картинку, двойной клик — править текст прямо на странице (Esc — выйти). Справа — поле, шрифт, размер, ссылка кнопки и замена картинки. Не забудьте «Сохранить».'; setTimeout(() => hint.remove(), 9000); } else if (hint) { hint.textContent = 'Клик — выбрать объект, потянуть курсором — переместить, двойной клик — править текст (Esc — выйти из текста); ↔ у края — ширина. Холст двигается за пустое поле или с зажатым пробелом; масштаб — Ctrl + колесо.'; setTimeout(() => hint.remove(), 9000); } }
+    if (m.type === 'site-edit-fields' && siteConfig.autoFields && Array.isArray(m.sections)) {
+      pageSections = m.sections;
+      if (data) { mergePageFields(pageSections); if (mode === 'list') renderList(); else renderInspector(); pushDoc(); }
+    }
     if (m.type === 'alvi-edit-height' && m.height) { const h = Math.min(30000, Math.round(m.height)); if (Math.abs(h - childHeight) > 4) { childHeight = h; applyView(false); } }
     if (m.type === 'alvi-edit-wheel' && view.full) {
       view.x -= m.shiftKey ? Number(m.deltaY) || 0 : Number(m.deltaX) || 0;
@@ -798,8 +820,23 @@
       <div class="ed-field__head"><span class="ed-field__label">${esc(f.label)}${opts.showSection ? ` <small>· ${esc(sectionOfField(f.key)?.title || '')}</small>` : ''}</span>${isImage ? '' : styleControls(f)}</div>
       ${isImage ? '' : `<textarea data-field="${esc(f.key)}" rows="${rows}" style="${st.font ? `font-family:'${st.font}', serif;` : ''}">${esc(f.value)}</textarea>
       <small class="ed-status">Enter — перенос строки на сайте. Можно &lt;em&gt;курсив&lt;/em&gt; и &lt;strong&gt;жирный&lt;/strong&gt;.</small>`}
+      ${siteConfig.autoFields ? autoFieldHtml(f) : ''}
       ${layoutHtml(f)}
     </div>`;
+  }
+  /* Черновик с автополями: ссылка кнопки, замена картинки, «вернуть как было», скрыть. */
+  function autoFieldHtml(f) {
+    const parts = [];
+    if (f.kind === 'button') parts.push(`<label class="ed-field__label" style="display:block;margin-top:.5rem">Ссылка<input class="ed-select" data-x-href="${esc(f.key)}" value="${esc(f.href || '')}" placeholder="https://…, tel:…, #раздел"></label>`);
+    if (f.kind === 'image') {
+      const src = f.src || f.origSrc || '';
+      parts.push(`<div class="ed-lay__img"><span class="ed-bg__preview" style="background-image:url('${esc(imgUrl(src))}')"></span>
+        <label class="ed-btn ed-btn--small">Заменить картинку<input type="file" accept="image/jpeg,image/png,image/webp" data-x-upload="${esc(f.key)}" hidden></label>
+        ${f.src ? `<button class="ed-btn ed-btn--small ed-btn--ghost" type="button" data-auto-revert="${esc(f.key)}">Вернуть исходную</button>` : ''}</div>
+        <small class="ed-status">JPEG, PNG или WebP до 8 МБ. На ПК и телефоне будет одна и та же картинка.</small>`);
+    } else if (f.value !== f.orig) parts.push(`<button class="ed-btn ed-btn--small ed-btn--ghost" type="button" data-auto-revert="${esc(f.key)}">Вернуть как было</button>`);
+    parts.push(`<button class="ed-btn ed-btn--small ed-btn--ghost" type="button" data-auto-hide="${esc(f.key)}">${f.hidden ? 'Показать на сайте' : 'Скрыть на сайте'}</button>`);
+    return `<div class="ed-add" style="margin-top:.5rem">${parts.join('')}</div>`;
   }
   /* Панель «＋ объект» для баннера и сцен первого экрана */
   function addObjectHtml(sec) {
@@ -948,6 +985,13 @@
       return;
     }
     if (t.dataset.addObj) return addObject(t.dataset.addObj);
+    if (t.dataset.autoRevert) {
+      const f = findField(t.dataset.autoRevert); if (!f) return;
+      if (f.kind === 'image') f.src = ''; else f.value = f.orig;
+      if (f.kind === 'button') f.href = f.origHref;
+      markDirty(); if (mode === 'list') renderList(); else renderInspector(); pushDoc(); return;
+    }
+    if (t.dataset.autoHide) { const f = findField(t.dataset.autoHide); if (f) { f.hidden = !f.hidden; if (!f.hidden) delete f.hidden; markDirty(); if (mode === 'list') renderList(); else renderInspector(); pushDoc(); } return; }
     if (t.dataset.pick) { selectedKey = t.dataset.pick; renderInspector(); if (frameReady) frame.contentWindow.postMessage({ type: 'alvi-edit-scroll', key: selectedKey }, SITE_ORIGIN); return; }
     if (t.dataset.restore) return restore(t.dataset.restore);
     if (t.dataset.close) return $('#ed-modal').classList.remove('is-open');
@@ -1089,8 +1133,37 @@
     try { await apiFetch(API + '/restore/' + version, { method: 'POST' }, true); $('#ed-modal').classList.remove('is-open'); await loadData(); setStatus(`Возвращена версия ${version}`, 'ok'); }
     catch (e) { setStatus('Откат не выполнен: ' + e.message, 'error'); alert('Откат не выполнен.\n' + e.message); }
   }
+  /* Черновик с автополями: страница присылает найденные блоки и тексты (site-edit-fields).
+     Новые поля добавляются; если сборщик сайта поменял исходный текст, старая правка к нему
+     больше не относится — поле получает текст страницы, а редактор сообщает об этом. */
+  let pageSections = null;
+  function mergePageFields(sections) {
+    if (!data || !Array.isArray(sections)) return;
+    let added = 0, stale = 0;
+    sections.forEach((pageSec, i) => {
+      let sec = sectionOf(pageSec.id);
+      if (!sec) {
+        sec = { id: pageSec.id, title: pageSec.title, fields: [] };
+        const prev = sections[i - 1]; const at = prev ? data.sections.findIndex((x) => x.id === prev.id) : -1;
+        data.sections.splice(at >= 0 ? at + 1 : data.sections.length, 0, sec);
+      } else sec.title = pageSec.title;
+      sec.fields ||= [];
+      for (const pf of pageSec.fields || []) {
+        const idx = sec.fields.findIndex((x) => x.key === pf.key);
+        if (idx < 0) { sec.fields.push(JSON.parse(JSON.stringify(pf))); added += 1; continue; }
+        const cur = sec.fields[idx];
+        const sameSource = pf.kind === 'image' ? cur.origSrc === pf.origSrc : cur.orig === pf.orig;
+        if (!sameSource) { if (pf.kind === 'image' ? cur.src : cur.value !== cur.orig) stale += 1; sec.fields[idx] = JSON.parse(JSON.stringify(pf)); }
+        else cur.label = pf.label;
+      }
+    });
+    if (added || stale) markDirty();
+    if (stale) setStatus(`На сайте обновилась разметка: ${stale} старых правок больше не применяются — проверьте тексты и сохраните`, 'error');
+    else if (added && data.version === 0) setStatus('Тексты страницы загружены. Правьте и нажмите «Сохранить».');
+  }
   /* Новые блоки сайта (появились в разметке позже сохранённого документа) подтягиваем из data/site.json на сайте. */
   async function mergeDefaults(doc) {
+    if (siteConfig.autoFields) return false;
     try {
       const r = await fetch(SITE + '/data/site.json', { cache: 'no-store' }); if (!r.ok) return false;
       const def = await r.json(); if (!def || !Array.isArray(def.sections)) return false;
@@ -1114,7 +1187,14 @@
     } catch (e) { return false; }
   }
   async function loadData() {
-    data = await apiFetch(API); dirty = false; saveBtn.textContent = 'Сохранить';
+    try { data = await apiFetch(API); }
+    catch (e) {
+      // Черновик с автополями: документа ещё нет — начинаем с пустого, поля пришлёт страница.
+      if (!(siteConfig.autoFields && e.status === 404)) throw e;
+      data = { version: 0, sections: [] };
+    }
+    dirty = false; saveBtn.textContent = 'Сохранить';
+    if (siteConfig.autoFields) { if (pageSections) mergePageFields(pageSections); render(); return; }
     const prepared = window.SubscriptionPromoContent?.upgrade(data, siteId) || data;
     const promoUpdated = prepared !== data;
     if (promoUpdated) { data = prepared; markDirty(); }
