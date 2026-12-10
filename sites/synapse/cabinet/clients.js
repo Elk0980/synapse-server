@@ -905,6 +905,27 @@ const relationEndpoint = (view, record, relation, targetId) => {
   }
   return `/${config.path}/${record.id}/${relation.path}/${targetId}`;
 };
+// One contact → many deals: requests of a client or what we asked a partner agent.
+const contactDealsSection = (record) => {
+  const deals = Array.isArray(record.deals) ? record.deals : [];
+  let base;
+  try { base = (record.companies || []).find((item) => String(item.code || "").toLowerCase() === String(scopeParams().companyCode).toLowerCase()); } catch (_) { base = null; }
+  const create = canEditCRM() && base
+    ? `<a class="plain-button" href="#deals/new?companyId=${encodeURIComponent(base.id)}&contactId=${encodeURIComponent(record.id)}">Новая сделка</a>` : "";
+  const rows = deals.map((deal) => {
+    const next = [deal.nextDate, deal.nextAction].filter(Boolean).join(" · ");
+    return `<tr><td class="crm-grow"><a href="#deals/${encodeURIComponent(deal.id)}">${escapeHTML(deal.title)}</a></td>
+      <td class="crm-compact">${escapeHTML(deal.stageLabel || deal.stage || "—")}</td>
+      <td class="crm-compact${deal.relation?.role ? "" : " crm-muted"}">${escapeHTML(deal.relation?.role || "—")}</td>
+      <td class="crm-grow${next ? "" : " crm-muted"}" title="${escapeHTML(next)}">${escapeHTML(next || "—")}</td></tr>`;
+  }).join("");
+  return `<section class="crm-relation-group" data-contact-deals><div class="crm-relation-head">
+    <h4>Сделки: ${deals.length}</h4>${create}</div>
+    ${rows ? `<div class="crm-table-wrap"><table class="crm-table crm-entity-table"><thead><tr>
+      <th class="crm-grow">Сделка</th><th class="crm-compact">Этап</th><th class="crm-compact">Роль</th>
+      <th class="crm-grow">Следующий шаг</th></tr></thead><tbody>${rows}</tbody></table></div>`
+      : '<p class="crm-muted">Сделок нет</p>'}</section>`;
+};
 const renderRelations = (view, record) => {
   const config = CRM_ENTITIES[view];
   const content = byId(`${view}-content`);
@@ -937,7 +958,7 @@ const renderRelations = (view, record) => {
         <th class="crm-grow">Заметка</th>${canEditCRM() ? '<th class="crm-action-cell"></th>' : ""}
         </tr></thead><tbody>${rows}</tbody></table></div>` : '<p class="crm-muted">Связей нет</p>'}${moreLink}
       </section>`;
-  }).join("");
+  }).join("") + (view === "crm-contacts" ? contactDealsSection(record) : "");
   target.querySelectorAll("[data-link]").forEach((button) => button.addEventListener("click", () => {
     renderRelationForm(view, record, config.relations[Number(button.dataset.link)]);
   }));

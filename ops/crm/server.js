@@ -1657,6 +1657,25 @@ function entityInCompany(config, id, company) {
   if (!found) fail(404, 'Карточка не найдена', { code: 'NOT_FOUND' });
 }
 
+// A contact's deals (one contact → many deals) through explicit deal_participants only,
+// limited to the selected working company so a neighbour's deals never leak into the card.
+function contactDeals(id, company) {
+  const rows = db.prepare(`SELECT d.id, d.title, d.stage, d.data, d.owner_scope, d.updated_at, r.role, r.side
+    FROM deal_participants r JOIN deal_orders d ON d.id=r.deal_id JOIN companies c ON c.id=d.company_id
+    WHERE r.contact_id=? AND c.is_deleted=0 ${company ? 'AND d.owner_scope=? COLLATE NOCASE' : ''}
+    ORDER BY d.updated_at DESC, d.id DESC LIMIT 100`).all(id, ...(company ? [company.code] : []));
+  const labels = new Map();
+  return rows.map((row) => {
+    const data = JSON.parse(row.data || '{}');
+    const scope = row.owner_scope.toLowerCase();
+    if (!labels.has(scope)) labels.set(scope, new Map(dealOrders.rules(scope, 'sale').stages.map((s) => [s.code, s.label])));
+    const stage = data.pipelineStates?.sale || row.stage;
+    return { id: row.id, title: row.title, stage, stageLabel: labels.get(scope).get(stage) || stage,
+      nextAction: data.nextAction || '', nextDate: data.nextDate || '', updatedAt: row.updated_at,
+      relation: { role: row.role, side: row.side } };
+  });
+}
+
 function relationRows(kind, id, company) {
   if (kind === 'tasks') return {};
   if (kind === 'contacts') return {
@@ -1673,6 +1692,7 @@ function relationRows(kind, id, company) {
       .all(id, ...(company ? [company.id] : [])).map((row) => ({
         ...serializeEntity(ENTITY_CONFIG.legalEntities, row, true),
         relation: relationData(row, 'is_signatory', 'signing_basis') })),
+    deals: contactDeals(id, company),
   };
   if (kind === 'companies') {
     const contacts = db.prepare(`SELECT c.*, r.role, r.is_responsible, r.valid_from, r.valid_to, r.notes relation_notes
