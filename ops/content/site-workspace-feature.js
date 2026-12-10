@@ -4,6 +4,7 @@ const {createWorkspaceStore,validPath}=require('./site-workspaces');
 const {createWorkspaceRoutes}=require('./site-workspace-routes');
 const {createDraftHostHandler}=require('./site-workspace-http');
 const {AccountService}=require('./draft-account-service.cjs');
+const {createDraftVisual,VISUAL_DRAFTS}=require('./draft-visual');
 function createWorkspaceFeature({db,authStore,companies,siteStore,requirePermission,requireCsrf,readJson,databasePath,assetsDir,palitraShop=null,palitraPreliminary=null}) {
   const root=path.join(path.dirname(databasePath),'projects');
   const configured={
@@ -32,6 +33,10 @@ function createWorkspaceFeature({db,authStore,companies,siteStore,requirePermiss
     return result;
   };
   const store=createWorkspaceStore({db,root,sources,companies,audit:authStore.audit,snapshotExtras});
+  // NEBO-VISUAL: визуальный редактор (документ <site>/site кабинета) только для черновиков из VISUAL_DRAFTS.
+  const latestVisualDoc=db.prepare('SELECT body, version FROM documents WHERE key=? ORDER BY version DESC LIMIT 1');
+  const visual=createDraftVisual({sites:VISUAL_DRAFTS,readDocument:key=>latestVisualDoc.get(key)||null,assetsDir});
+  const baseEnrich=store.enrich;store.enrich=(site,user)=>visual.enrich(baseEnrich(site,user));
   const routes=createWorkspaceRoutes({workspaces:store,siteStore,requirePermission,requireCsrf,readJson});
   // PALITRA: only the fixed shop workspace may use its explicitly approved shop origin (host config); all other drafts unchanged.
   const shop=palitraShop&&typeof palitraShop==='object'&&typeof palitraShop.origin==='string'?palitraShop:null;
@@ -41,7 +46,7 @@ function createWorkspaceFeature({db,authStore,companies,siteStore,requirePermiss
      session-token scope, so a cookie of one host is never a session on the other. The canonical draft keeps legacy hashes. */
   const shopOrigins=shop?(Array.isArray(shop.origins)&&shop.origins.length?shop.origins:[shop.origin]):[];
   const canonicalOrigin=shop?'https://'+shop.canonicalHostname:null;
-  const publicHost=createDraftHostHandler(store,{accountFactory:(draft,origin)=>{
+  const publicHost=createDraftHostHandler(store,{visual,accountFactory:(draft,origin)=>{
     const folder=path.join(root,draft.company_code,'sites',draft.id,'private');
     fs.mkdirSync(folder,{recursive:true,mode:0o700});
     if(isShop(draft)) {

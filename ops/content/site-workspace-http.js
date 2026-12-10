@@ -15,7 +15,7 @@ function indexableHead(buffer) {
 }
 
 // The public host never reaches cabinet routes or cabinet sessions.
-function createDraftHostHandler(workspaces,{accountFactory,alias=null,aliases=null}={}) {
+function createDraftHostHandler(workspaces,{accountFactory,alias=null,aliases=null,visual=null}={}) {
   // PALITRA-MAIN: approved shop hostnames (host config) for exactly one fixed workspace; previous single alias still accepted.
   const aliasList=[...(Array.isArray(aliases)?aliases:[]),...(alias?[alias]:[])].filter(a=>a&&typeof a.hostname==='string'&&a.hostname);
   const accounts=new Map();
@@ -79,6 +79,8 @@ function createDraftHostHandler(workspaces,{accountFactory,alias=null,aliases=nu
     if(!['GET','HEAD'].includes(request.method)){json(403,{message:'Это черновик. Отправка заявок отключена.'});return true;}
     let requested;
     try{requested=decodeURIComponent(url.pathname);}catch{json(400,{message:'Некорректный адрес'});return true;}
+    // NEBO-VISUAL: документ, картинки и скрипт визуального редактора — только у черновиков из списка.
+    if(visual&&visual.handle(draft,requested,request,response))return true;
     if(requested==='/api/price')requested='/data/price.json';
     if(requested==='/api/site')requested='/data/site.json';
     if(requested.startsWith('/api/assets/'))requested='/data/assets/'+requested.slice('/api/assets/'.length);
@@ -106,6 +108,11 @@ function createDraftHostHandler(workspaces,{accountFactory,alias=null,aliases=nu
       start=match?Number(match[1]):-1;end=match?.[2]?Math.min(Number(match[2]),end):end;
       if(start<0||start>end||start>=stat.size){response.writeHead(416,{'Content-Range':`bytes */${stat.size}`});response.end();return true;}
       status=206;headers['Content-Range']=`bytes ${start}-${end}/${stat.size}`;headers['Accept-Ranges']='bytes';headers['Content-Length']=end-start+1;
+    }
+    // NEBO-VISUAL: HTML черновика с визуальным редактором получает одну строку <script defer src="/_synapse/site-edit.js">.
+    if(visual&&!indexable&&status===200&&['.html','.htm'].includes(path.extname(relative).toLowerCase())) {
+      const page=visual.transformHtml(draft,fs.readFileSync(actual));
+      if(page){headers['Content-Length']=page.length;response.writeHead(200,headers);response.end(request.method==='HEAD'?undefined:page);return true;}
     }
     // PALITRA-MAIN: HTML of the approved production alias without robots noindex meta in <head>; MIME/nosniff/CSP unchanged.
     if(indexable&&status===200&&['.html','.htm'].includes(path.extname(relative).toLowerCase())) {
