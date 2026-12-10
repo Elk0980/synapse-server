@@ -28,7 +28,7 @@
   };
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const safeHref = (h) => /^(https?:\/\/|mailto:|tel:|#|\/|[\w-]+\.html)/i.test(h || '') ? h : '#';
+  const safeHref = (h) => /^(https?:\/\/|mailto:|tel:|#|\/(?!\/)|[\w-]+\.html)/i.test(h || '') ? h : '#';
   const safeSrc = (u) => /^(img\/|\/api\/assets\/|https:\/\/)[\w\-./%]+$/.test(u || '') ? u : '';
 
   /* Текст → безопасный HTML: только em, strong, b, i, sup и переносы строк. */
@@ -168,7 +168,9 @@
         el.dataset.origSrc = base.origSrc;
         // Только картинка из кабинета (/api/assets/…) или внешняя https; пустое значение — исходная картинка.
         const wanted = safeSrc(f.src) || base.origSrc;
-        if (f.origSrc === base.origSrc || !f.origSrc) setImage(el, wanted);
+        // Ключ img-N сдвинулся (другая картинка на странице) — не трогаем ни src, ни стиль.
+        if (f.origSrc && f.origSrc !== base.origSrc) continue;
+        setImage(el, wanted);
         applyStyle(entry, f.style, f.hidden);
         continue;
       }

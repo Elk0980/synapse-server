@@ -544,7 +544,13 @@
   const siteId = requestedSite;
   const siteConfig = SITES[siteId];
   /* Старый ?site=https://… остаётся локальным override; новый явный вариант — ?url=. */
-  const SITE = (params.get('url') || (SITES[requestedSite] ? siteConfig.url : requestedSite)).replace(/\/$/, '');
+  /* Для сайтов с автополями чужой ?url= не принимаем: страница сама присылает поля в документ. */
+  const urlOverride = (() => {
+    const u = params.get('url'); if (!u) return '';
+    if (!siteConfig.autoFields) return u;
+    try { const h = new URL(u).hostname; return /(^|\.)synapsebusiness\.ru$|^(localhost|127\.0\.0\.1)$/.test(h) ? u : ''; } catch (_) { return ''; }
+  })();
+  const SITE = (urlOverride || (SITES[requestedSite] ? siteConfig.url : requestedSite)).replace(/\/$/, '');
   const API_BASE = (params.get('api') || '').replace(/\/$/, '');
   const API = API_BASE + '/content/' + siteId + '/site';
   const ASSETS = API_BASE + '/content/' + siteId + '/assets';

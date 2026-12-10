@@ -8,3 +8,9 @@
 - Регрессия: `editors.test.cjs` + `site-editor-route.test.cjs` + `sites.test.cjs` → pass 33, fail 1; падающий тест «site defaults add new fields…» (Авокадо3) падает и на main без этих изменений.
 - Локальный прогон редактора на сборке nebo46 (ветка nebo-media-25): 21 блок, 0 ошибок консоли, 1440 и 390.
 - Живой сервер: НЕ выпущено, не проверено.
+
+## 10.12 — независимое ревью и правки по нему
+- Независимое ревью Claude: «КОД ПРИНЯТ», блокирующих замечаний нет.
+- Исправлено по ревью: откат при сбое посередине `patch-live apply` и отказ, если на сервере уже лежит другой файл с тем же именем; картинка со сдвинутым ключом img-N не получает чужой стиль или «скрыть»; ссылки вида `//host` отклоняются (страница и сервер); для сайтов с автополями `?url=` принимается только для *.synapsebusiness.ru и localhost.
+- Тест месяца контент-завода больше не зависит от текущей даты (падал на всех PR с декабря).
+- Проверки: с `NODE_PATH=/tmp/qa/node_modules:/opt/node-tools/node_modules` (без playwright браузерные тесты пропускаются) — draft-visual 3/3, patch-live 2/2, month-choices 10/10, sites, site-editor-route, editor-preview зелёные; editors.test.cjs — 1 падение «site defaults add new fields…», то же на main.

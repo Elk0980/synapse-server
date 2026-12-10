@@ -80,15 +80,33 @@ function apply(dir) {
     const full = path.join(dir, file);
     if (fs.existsSync(full + SUFFIX)) throw new Error('BACKUP_EXISTS ' + file + SUFFIX + ' — сначала rollback');
   }
-  for (const [file, edits] of Object.entries(EDITS)) {
-    const full = path.join(dir, file);
-    fs.copyFileSync(full, full + SUFFIX);
-    let text = fs.readFileSync(full, 'utf8');
-    for (const [from, to] of edits) if (!text.includes(to)) text = text.replace(from, to);
-    fs.writeFileSync(full, text);
+  for (const file of NEW_FILES) {
+    const target = path.join(dir, file);
+    if (fs.existsSync(target) && !fs.readFileSync(target).equals(fs.readFileSync(path.join(HERE, file)))) {
+      throw new Error('NEW_FILE_DIFFERS ' + file + ' — на сервере другой файл с тем же именем');
+    }
   }
-  for (const file of NEW_FILES) fs.copyFileSync(path.join(HERE, file), path.join(dir, file));
-  for (const file of [...Object.keys(EDITS), ...NEW_FILES]) execFileSync(process.execPath, ['--check', path.join(dir, file)]);
+  const done = []; const added = [];
+  try {
+    for (const [file, edits] of Object.entries(EDITS)) {
+      const full = path.join(dir, file);
+      fs.copyFileSync(full, full + SUFFIX); done.push(file);
+      let text = fs.readFileSync(full, 'utf8');
+      for (const [from, to] of edits) if (!text.includes(to)) text = text.replace(from, to);
+      fs.writeFileSync(full, text);
+    }
+    for (const file of NEW_FILES) {
+      const target = path.join(dir, file);
+      if (!fs.existsSync(target)) added.push(file);
+      fs.copyFileSync(path.join(HERE, file), target);
+    }
+    for (const file of [...Object.keys(EDITS), ...NEW_FILES]) execFileSync(process.execPath, ['--check', path.join(dir, file)]);
+  } catch (error) {
+    // Сбой посередине — возвращаем всё, что успели поменять, чтобы не оставить дерево наполовину.
+    for (const file of done) { const full = path.join(dir, file); fs.copyFileSync(full + SUFFIX, full); fs.unlinkSync(full + SUFFIX); }
+    for (const file of added) fs.rmSync(path.join(dir, file), { force: true });
+    throw error;
+  }
   return { applied: true, dir, backups: Object.keys(EDITS).map((f) => f + SUFFIX), added: NEW_FILES };
 }
 
