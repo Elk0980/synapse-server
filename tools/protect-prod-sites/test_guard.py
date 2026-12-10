@@ -369,6 +369,21 @@ class AdmissionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_ci([runs], workflows=[push, wf(4, 'success'), tests])
 
+    def test_runs_for_other_prs_and_unknown_suites_still_count(self):
+        wf = lambda suite, pr, conclusion: {'id': suite, 'path': '.github/workflows/spec-kit.yml',
+                                            'event': 'pull_request', 'pull_requests': [{'number': pr}],
+                                            'check_suite_id': suite, 'status': 'completed', 'conclusion': conclusion}
+        tests = {'id': 2, 'path': 't', 'event': 'pull_request', 'check_suite_id': 2,
+                 'status': 'completed', 'conclusion': 'success'}
+        runs = [self.done('process-check', 'failure', suite=3, run_id=1),
+                self.done('process-check', suite=4, run_id=2), self.done('guard-tests', suite=2)]
+        with self.assertRaises(ValueError):
+            self.run_ci([runs], workflows=[wf(3, 1, 'failure'), wf(4, 2, 'success'), tests])
+        # An Actions run not (yet) listed as a workflow run is not dropped.
+        with self.assertRaises(ValueError):
+            self.run_ci([self.required() + [self.done('late', 'failure', suite=77)]],
+                        workflows=[{**tests, 'check_suite_id': s, 'id': s, 'path': 'w%d' % s} for s in (2, 3)])
+
     def test_workflow_without_jobs_is_not_invisible(self):
         broken = {'id': 50, 'path': '.github/workflows/broken.yml', 'event': 'pull_request',
                   'check_suite_id': 50, 'status': 'completed', 'conclusion': 'startup_failure'}

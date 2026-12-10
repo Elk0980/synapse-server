@@ -25,6 +25,7 @@ COMPOSE = 'docker-compose.yml'
 WORKSHOP_DOMAIN_MARK = 'synapse'
 # Собственная проверка допуска: исключаются только запуски этого доверенного workflow.
 TRUSTED_WORKFLOW = '.github/workflows/protect-prod-sites.yml'
+TRUSTED_JOBS = {'site-path-approval'}
 # Обязательные проверки задаёт базовая ветка: они должны быть именно success (не skipped).
 REQUIRED_CHECKS = {'guard-tests', 'process-check'}
 GREEN = {'success', 'skipped', 'neutral'}
@@ -315,10 +316,12 @@ def ci_snapshot(repo, sha):
         if run.get('path') == TRUSTED_WORKFLOW and run.get('event') == 'pull_request_target':
             continue
         # A later event (edited, labeled, push) supersedes an older run of the same workflow.
-        key = (run.get('path') or run.get('name'), run.get('event'))
+        prs = tuple(sorted(pr.get('number', 0) for pr in run.get('pull_requests') or []))
+        key = (run.get('path') or run.get('name'), run.get('event'), prs)
         if key not in newest or run.get('id', 0) > newest[key].get('id', 0):
             newest[key] = run
     current = {run.get('check_suite_id') for run in newest.values()}
+    superseded = {run.get('check_suite_id') for run in wf_runs} - current
     # A workflow run without jobs (broken YAML, queued, awaiting approval) has no check runs.
     wf_pending = [run.get('path', '?') for run in newest.values() if run.get('status') != 'completed']
     wf_failed = [run.get('path', '?') for run in newest.values()
@@ -327,8 +330,11 @@ def ci_snapshot(repo, sha):
     for run in fetch_all(repo, '/commits/' + sha + '/check-runs?filter=all&per_page=100', 'check_runs'):
         suite = (run.get('check_suite') or {}).get('id')
         actions = (run.get('app') or {}).get('slug') == 'github-actions'
-        if actions and suite not in current:
-            # Superseded workflow run, or the trusted pull_request_target run (it belongs to base).
+        if actions and suite in superseded:
+            continue
+        if actions and suite not in current and run.get('name') in TRUSTED_JOBS:
+            # The trusted pull_request_target run belongs to the base SHA, so it is not listed
+            # under this head. A PR job with the same name is listed and still counts.
             continue
         key = (suite, run.get('name'))
         if key not in latest or run.get('id', 0) > latest[key].get('id', 0):
