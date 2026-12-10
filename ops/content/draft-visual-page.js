@@ -208,6 +208,31 @@
   let fullView = true;
   const post = (msg) => { if (parentOrigin) window.parent.postMessage(msg, parentOrigin); };
 
+  /* В рамке редактора высота iframe растёт до высоты страницы, и 100vh/100svh становятся
+     «высотой всей страницы» — блоки первого экрана раздуваются в пустой фон. Поэтому в режиме
+     правки высоты в vh/svh/dvh/lvh пересчитываем от постоянного экрана (--edit-vh). */
+  const VH_PROPS = ['height', 'min-height', 'max-height', 'block-size', 'min-block-size', 'max-block-size', 'flex-basis', 'top', 'bottom', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom'];
+  const VH_UNIT = /(-?\d*\.?\d+)(s|d|l)?vh\b/g;
+  function freezeRules(rules) {
+    for (const rule of rules) {
+      if (rule.styleSheet) { try { freezeRules(rule.styleSheet.cssRules); } catch (e) { /* чужой домен */ } }
+      if (rule.style) {
+        for (const prop of VH_PROPS) {
+          const value = rule.style.getPropertyValue(prop);
+          if (!value || !/\d(s|d|l)?vh\b/.test(value)) continue;
+          // Правило меняем на месте: каскад, @media/@layer/@container и !important страницы сохраняются.
+          rule.style.setProperty(prop, value.replace(VH_UNIT, (m, n) => `calc(${n} * var(--edit-vh))`), rule.style.getPropertyPriority(prop));
+        }
+      }
+      if (rule.cssRules) freezeRules(rule.cssRules);
+    }
+  }
+  function freezeViewportUnits() {
+    for (const sheet of document.styleSheets) { try { freezeRules(sheet.cssRules); } catch (e) { /* чужой домен (шрифты) — пропускаем */ } }
+    const setVh = () => document.documentElement.style.setProperty('--edit-vh', (window.innerWidth < 600 ? 8.44 : 8) + 'px');
+    setVh(); window.addEventListener('resize', setVh);
+  }
+
   function enableEditMode() {
     const style = document.createElement('style');
     style.textContent = `
@@ -223,6 +248,7 @@
       .stop video.fly{display:none!important}
       .notes,.shortbtn{display:none!important}`;
     document.head.appendChild(style);
+    freezeViewportUnits();
     try { document.execCommand('defaultParagraphSeparator', false, 'br'); } catch (e) {}
 
     let current = null;
