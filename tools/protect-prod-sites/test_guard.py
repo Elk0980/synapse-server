@@ -256,25 +256,41 @@ class AdmissionTests(unittest.TestCase):
 
     # --- Ожидание зелёного CI для чистовых сайтов и защиты (10.12) ---
 
-    def run_ci(self, snapshots, timeout=300, settle=60, statuses=(), own_suite=99):
+    def run_ci(self, snapshots, timeout=300, settle=60, statuses=(), workflows=None, own_suite=99):
         clock = {'t': 0}
         def sleep(seconds):
             clock['t'] += seconds
         responses = iter(snapshots)
         last = {'v': None}
         sha = 'a' * 40
+        def current():
+            if last['v'] is None:
+                last['v'] = next(responses)
+            return last['v']
         def fetch(repo, endpoint):
             if endpoint.startswith('/actions/runs?head_sha=' + sha):
-                runs = [{'path': guard.TRUSTED_WORKFLOW, 'event': 'pull_request_target', 'check_suite_id': own_suite},
-                        {'path': guard.TRUSTED_WORKFLOW, 'event': 'pull_request', 'check_suite_id': 7}]
-                return {'total_count': 2, 'workflow_runs': runs}
-            if endpoint.startswith('/commits/' + sha + '/status'):
-                return {'statuses': list(statuses)}
-            self.assertTrue(endpoint.startswith('/commits/' + sha + '/check-runs?per_page=100&page='))
-            if endpoint.endswith('page=1'):
                 last['v'] = next(responses, last['v'])
-                return {'total_count': len(last['v']), 'check_runs': last['v']}
-            return {'total_count': len(last['v']), 'check_runs': []}
+                if workflows is not None:
+                    runs = list(workflows)
+                else:
+                    runs = []
+                    for suite in sorted({r['check_suite']['id'] for r in last['v']} - {own_suite}):
+                        by_name = {}
+                        for r in last['v']:
+                            if r['check_suite']['id'] == suite and r.get('id', 0) >= by_name.get(r['name'], {}).get('id', 0):
+                                by_name[r['name']] = r
+                        jobs = list(by_name.values())
+                        done = all(r.get('status') == 'completed' for r in jobs)
+                        green = all(r.get('conclusion') in guard.GREEN for r in jobs)
+                        runs.append({'id': suite, 'path': '.github/workflows/w%d.yml' % suite,
+                                     'event': 'pull_request', 'check_suite_id': suite,
+                                     'status': 'completed' if done else 'in_progress',
+                                     'conclusion': ('success' if green else 'failure') if done else None})
+                return {'total_count': len(runs), 'workflow_runs': runs}
+            if endpoint.startswith('/commits/' + sha + '/status'):
+                return {'total_count': len(statuses), 'statuses': list(statuses)}
+            self.assertTrue(endpoint.startswith('/commits/' + sha + '/check-runs?filter=all&per_page=100&page='))
+            return {'total_count': len(current()), 'check_runs': current() if endpoint.endswith('page=1') else []}
         with patch.object(guard, 'fetch_json', side_effect=fetch):
             return guard.wait_for_ci('owner/repo', sha, timeout=timeout, settle=settle,
                                      interval=20, sleep=sleep, clock=lambda: clock['t'])
@@ -282,14 +298,16 @@ class AdmissionTests(unittest.TestCase):
     @staticmethod
     def done(name, conclusion='success', suite=1, run_id=1):
         return {'id': run_id, 'name': name, 'status': 'completed', 'conclusion': conclusion,
-                'check_suite': {'id': suite}}
+                'check_suite': {'id': suite}, 'app': {'slug': 'github-actions'}}
 
     def required(self):
         return [self.done('guard-tests', suite=2), self.done('process-check', suite=3)]
 
     def test_ci_all_green_after_settle(self):
-        running = {'name': 'checks', 'status': 'in_progress', 'conclusion': None, 'check_suite': {'id': 1}}
-        own = {'name': 'site-path-approval', 'status': 'in_progress', 'conclusion': None, 'check_suite': {'id': 99}}
+        running = {'name': 'checks', 'status': 'in_progress', 'conclusion': None, 'check_suite': {'id': 1},
+                   'app': {'slug': 'github-actions'}}
+        own = {'name': 'site-path-approval', 'status': 'in_progress', 'conclusion': None, 'check_suite': {'id': 99},
+               'app': {'slug': 'github-actions'}}
         result = self.run_ci([[own], [own, running] + self.required(),
                               [own, self.done('checks'), self.done('spec', 'skipped', suite=4)] + self.required()])
         self.assertEqual(result, ['checks', 'guard-tests', 'process-check', 'spec'])
@@ -309,7 +327,8 @@ class AdmissionTests(unittest.TestCase):
             self.run_ci([[self.done('process-check', suite=3), self.done('checks')]])
 
     def test_ci_never_finishes_or_never_starts_fails_closed(self):
-        for runs in ([], [{'name': 'checks', 'status': 'queued', 'check_suite': {'id': 1}}],
+        for runs in ([], [{'name': 'checks', 'status': 'queued', 'check_suite': {'id': 1},
+                           'app': {'slug': 'github-actions'}}],
                      [self.done('site-path-approval', suite=99)]):
             with self.subTest(runs=runs), self.assertRaises(ValueError):
                 self.run_ci([runs])
@@ -331,6 +350,30 @@ class AdmissionTests(unittest.TestCase):
             self.run_ci([self.required() + [self.done('site-path-approval', 'failure', suite=7)]])
         self.assertEqual(self.run_ci([self.required() + [self.done('site-path-approval', 'failure', suite=99)]]),
                          ['guard-tests', 'process-check'])
+
+    def test_newer_workflow_run_supersedes_older_event(self):
+        # process-check failed on 'opened', then passed after the description was edited.
+        old = self.done('process-check', 'failure', suite=3, run_id=1)
+        new = self.done('process-check', suite=4, run_id=2)
+        wf = lambda suite, conclusion: {'id': suite, 'path': '.github/workflows/spec-kit.yml', 'event': 'pull_request',
+                                        'check_suite_id': suite, 'status': 'completed', 'conclusion': conclusion}
+        tests = {'id': 2, 'path': '.github/workflows/t.yml', 'event': 'pull_request', 'check_suite_id': 2,
+                 'status': 'completed', 'conclusion': 'success'}
+        runs = [old, new, self.done('guard-tests', suite=2)]
+        self.assertEqual(self.run_ci([runs], workflows=[wf(3, 'failure'), wf(4, 'success'), tests]),
+                         ['guard-tests', 'process-check'])
+        with self.assertRaises(ValueError):
+            self.run_ci([runs], workflows=[wf(3, 'success'), wf(2, 'failure')])
+
+    def test_workflow_without_jobs_is_not_invisible(self):
+        broken = {'id': 50, 'path': '.github/workflows/broken.yml', 'event': 'pull_request',
+                  'check_suite_id': 50, 'status': 'completed', 'conclusion': 'startup_failure'}
+        queued = {**broken, 'status': 'queued', 'conclusion': None}
+        ok = [{'id': s, 'path': 'w%d' % s, 'event': 'pull_request', 'check_suite_id': s,
+               'status': 'completed', 'conclusion': 'success'} for s in (2, 3)]
+        for extra in (broken, queued):
+            with self.subTest(extra=extra['status']), self.assertRaises(ValueError):
+                self.run_ci([self.required()], workflows=ok + [extra])
 
     def test_legacy_statuses_are_checked(self):
         with self.assertRaises(ValueError):

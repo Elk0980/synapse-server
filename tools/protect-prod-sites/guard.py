@@ -307,29 +307,35 @@ def fetch_all(repo, endpoint, key):
             raise ValueError('Слишком много записей CI; закрытый отказ')
 
 
-def own_suites(repo, sha):
-    """Check suites of this trusted workflow (pull_request_target always runs base code)."""
-    runs = fetch_all(repo, '/actions/runs?head_sha=' + sha + '&per_page=100', 'workflow_runs')
-    return {run.get('check_suite_id') for run in runs
-            if run.get('path') == TRUSTED_WORKFLOW and run.get('event') == 'pull_request_target'}
-
-
 def ci_snapshot(repo, sha):
-    own = own_suites(repo, sha)
-    latest = {}
-    for run in fetch_all(repo, '/commits/' + sha + '/check-runs?per_page=100', 'check_runs'):
-        suite = (run.get('check_suite') or {}).get('id')
-        if suite in own:
+    """Current CI of the exact head: (check runs, commit statuses, workflow-run problems)."""
+    wf_runs = fetch_all(repo, '/actions/runs?head_sha=' + sha + '&per_page=100', 'workflow_runs')
+    newest = {}
+    for run in wf_runs:
+        if run.get('path') == TRUSTED_WORKFLOW and run.get('event') == 'pull_request_target':
             continue
-        # A re-run supersedes an older run of the same job only inside the same workflow run;
-        # a same-named job in another workflow is checked separately.
+        # A later event (edited, labeled, push) supersedes an older run of the same workflow.
+        key = run.get('path') or run.get('name')
+        if key not in newest or run.get('id', 0) > newest[key].get('id', 0):
+            newest[key] = run
+    current = {run.get('check_suite_id') for run in newest.values()}
+    # A workflow run without jobs (broken YAML, queued, awaiting approval) has no check runs.
+    wf_pending = [run.get('path', '?') for run in newest.values() if run.get('status') != 'completed']
+    wf_failed = [run.get('path', '?') for run in newest.values()
+                 if run.get('status') == 'completed' and run.get('conclusion') not in GREEN]
+    latest = {}
+    for run in fetch_all(repo, '/commits/' + sha + '/check-runs?filter=all&per_page=100', 'check_runs'):
+        suite = (run.get('check_suite') or {}).get('id')
+        actions = (run.get('app') or {}).get('slug') == 'github-actions'
+        if actions and suite not in current:
+            # Superseded workflow run, or the trusted pull_request_target run (it belongs to base).
+            continue
         key = (suite, run.get('name'))
         if key not in latest or run.get('id', 0) > latest[key].get('id', 0):
             latest[key] = run
-    runs = list(latest.values())
-    statuses = [st for st in fetch_json(repo, '/commits/' + sha + '/status?per_page=100').get('statuses', [])
+    statuses = [st for st in fetch_all(repo, '/commits/' + sha + '/status?per_page=100', 'statuses')
                 if st.get('context') != STATUS_CONTEXT]
-    return runs, statuses
+    return list(latest.values()), statuses, wf_pending, wf_failed
 
 
 def wait_for_ci(repo, sha, timeout=1080, settle=90, interval=20, sleep=time.sleep, clock=time.monotonic):
@@ -339,10 +345,11 @@ def wait_for_ci(repo, sha, timeout=1080, settle=90, interval=20, sleep=time.slee
     """
     start = clock()
     while True:
-        runs, statuses = ci_snapshot(repo, sha)
+        runs, statuses, wf_pending, wf_failed = ci_snapshot(repo, sha)
         failed = sorted({run.get('name', '?') for run in runs
                          if run.get('status') == 'completed' and run.get('conclusion') not in GREEN}
-                        | {st.get('context', '?') for st in statuses if st.get('state') in ('failure', 'error')})
+                        | {st.get('context', '?') for st in statuses if st.get('state') in ('failure', 'error')}
+                        | set(wf_failed))
         done_ok = {run.get('name') for run in runs
                    if run.get('status') == 'completed' and run.get('conclusion') == 'success'}
         weak = sorted(name for name in REQUIRED_CHECKS
@@ -351,7 +358,7 @@ def wait_for_ci(repo, sha, timeout=1080, settle=90, interval=20, sleep=time.slee
         if failed or weak:
             raise ValueError('CI красный: ' + ', '.join(failed + weak))
         pending = ([run for run in runs if run.get('status') != 'completed']
-                   + [st for st in statuses if st.get('state') == 'pending'])
+                   + [st for st in statuses if st.get('state') == 'pending'] + wf_pending)
         elapsed = clock() - start
         if not pending and REQUIRED_CHECKS <= done_ok and elapsed >= settle:
             return sorted({run.get('name', '?') for run in runs})
