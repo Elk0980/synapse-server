@@ -5,6 +5,8 @@ on:
 permissions:
   contents: read
   pull-requests: read
+  checks: read
+  actions: read
   statuses: write
 concurrency:
   group: protect-prod-sites-${{ github.event.pull_request.number }}
@@ -12,9 +14,10 @@ concurrency:
 jobs:
   site-path-approval:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       # Trusted base only. Only write: exact-head commit status. Never execute PR code.
+      # Protected paths wait for every other check on the exact head to finish green.
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.base.sha }}
@@ -22,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Проверить текущие метки и все пути PR
+      - name: Проверить все пути PR и, для чистовых сайтов и защиты, зелёный CI
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
