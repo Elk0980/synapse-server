@@ -115,17 +115,22 @@ test('страница: находит тексты, применяет прав
     // Фон со своего сайта хранится без хоста; градиент поверх фото при замене остаётся
     const promo = secs.find((s) => s.id === 'promo').fields.find((f) => f.bg);
     assert.equal(promo.origSrc, '/tour-media/g1.jpg');
-    const h1 = s1.find((f) => f.key === 's1.h1-1');
+    const h1 = s1.find((f) => f.key === 's1.h1.h1x');
     assert.equal(h1.orig, 'Консультация врача-стоматолога — <em>бесплатно</em>');
     assert.ok(s1.find((f) => f.kind === 'image' && f.origSrc === '/tour-media/g1.jpg'));
     const btn = s1.find((f) => f.kind === 'button');
     assert.equal(btn.href, '#uslugi');
     assert.ok(secs.find((s) => s.id === 's2').fields.some((f) => f.value === '★ 5,0'));
+    const caries = secs.find((s) => s.id === 'uslugi').fields.find((f) => f.value === 'Лечение кариеса');
+    assert.ok(caries, 'текст услуги найден');
     // Документ с правкой заголовка, устаревшей правкой абзаца и новой ссылкой кнопки
     const doc = { version: 3, sections: [{ id: 's1', title: 's1', fields: [
       { ...h1, value: 'Первичный осмотр — <em>бесплатно</em>' },
       { key: 's1.p-1', orig: 'Другой старый текст', value: 'Не должен попасть на страницу' },
       { ...btn, value: 'Все цены', href: '#voprosy' },
+    ] }, { id: 'uslugi', title: 'uslugi', fields: [
+      // Выше вставили блок, нумерация сдвинулась: правка лежит под чужим ключом, но находит свой исходный текст
+      { ...caries, key: 'uslugi.span-9', value: 'Лечение кариеса за один визит' },
     ] }, { id: 'land', title: 'land', fields: [{ ...bg, src: '/api/assets/a1-photo.jpg' }] }, { id: 'promo', title: 'promo', fields: [{ ...promo, src: '/api/assets/a1-photo.jpg' }] }] };
     docs.write('nebo/site', doc);
     await page.goto(`http://127.0.0.1:${port}/`);
@@ -136,6 +141,7 @@ test('страница: находит тексты, применяет прав
     const promoBg = await page.$eval('#promo', (e) => e.style.backgroundImage);
     assert.match(promoBg, /^linear-gradient\(.*\), url\("\/api\/assets\/a1-photo\.jpg"\)$/, 'подложка-градиент сохранена: ' + promoBg);
     assert.equal(await page.$eval('#h1p', (e) => e.textContent), 'Уютные клиники.');
+    assert.equal(await page.$eval('#uslugi .pr span', (e) => e.textContent), 'Лечение кариеса за один визит', 'правка переехала к своему тексту');
     assert.equal(await page.$eval('a.btn.gh', (e) => e.getAttribute('href')), '#voprosy');
     assert.equal(await page.$eval('a.btn.gh', (e) => e.textContent), 'Все цены');
     // Объявление с ?t= меняет заголовок само — правка из кабинета его не перебивает
@@ -153,8 +159,12 @@ test('редактор кабинета: Небо открывается, пра
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    // Старая правка лежит под позиционным ключом, а на сайте выше вставили блок — редактор переносит её к своему тексту
+    docs.write('nebo/site', { version: 1, sections: [{ id: 'uslugi', title: 'uslugi', fields: [
+      { key: 'uslugi.span-9', label: 'Текст', value: 'Лечение кариеса за один визит', orig: 'Лечение кариеса', multiline: false },
+      { key: 'uslugi.p-5', label: 'Текст', value: 'Правка без места', orig: 'Этого текста на сайте больше нет', multiline: false }] }] });
     await page.goto(`http://localhost:8125/site-editor.html?site=nebo&url=http://127.0.0.1:${draftPort}`);
-    await page.waitForFunction(() => document.querySelector('#ed-status') && /Тексты страницы загружены|Готово/.test(document.querySelector('#ed-status').textContent));
+    await page.waitForFunction(() => document.querySelector('#ed-status') && /не нашли свой текст/.test(document.querySelector('#ed-status').textContent));
     assert.match(await page.title(), /Небо/);
     assert.equal(await page.$eval('.ed-bar a', (a) => a.textContent), 'Файлы сайта');
     const frame = page.frameLocator('#ed-frame');
@@ -177,20 +187,43 @@ test('редактор кабинета: Небо открывается, пра
     await page.click('#ed-save');
     await page.waitForFunction(() => /Сохранено/.test(document.querySelector('#ed-status').textContent));
     assert.equal(saves.length, 1);
-    const saved = saves[0].sections.find((s) => s.id === 's1').fields.find((f) => f.key === 's1.p-1');
+    const saved = saves[0].sections.find((s) => s.id === 's1').fields.find((f) => f.key === 's1.p.h1p');
+    const moved = saves[0].sections.find((s) => s.id === 'uslugi').fields.filter((f) => f.orig === 'Лечение кариеса');
+    assert.equal(moved.length, 1); assert.notEqual(moved[0].key, 'uslugi.span-9'); assert.equal(moved[0].value, 'Лечение кариеса за один визит');
+    assert.equal(saves[0].sections.map((x) => x.id).join(','), 'header,land,s1,promo,s2,uslugi,footer', 'документ повторяет блоки страницы');
+    assert.ok(saves[0].sections.find((x) => x.id === 'uslugi').fields.some((f) => f.value === 'Правка без места'), 'правка без места не удалена из документа');
     assert.equal(saved.value, 'Уютные клиники. Индивидуальный подход.');
     assert.equal(saved.orig, 'Уютные клиники.');
     // Правка в поле справа после правки на месте тоже доходит до страницы в рамке
     await frame.locator('#h1p').click();
-    await page.fill('textarea[data-field="s1.p-1"]', 'Уютные клиники. Индивидуальный подход!');
+    await page.fill('textarea[data-field="s1.p.h1p"]', 'Уютные клиники. Индивидуальный подход!');
     await frame.locator('#h1p').click();
     const inFrame = await (await page.$('#ed-frame')).contentFrame();
     await inFrame.waitForFunction(() => document.querySelector('#h1p').textContent.endsWith('!'));
-    await page.fill('textarea[data-field="s1.p-1"]', 'Уютные клиники. Индивидуальный подход.');
+    await page.fill('textarea[data-field="s1.p.h1p"]', 'Уютные клиники. Индивидуальный подход.');
     await inFrame.waitForFunction(() => document.querySelector('#h1p').textContent.endsWith('.'));
     const site = await browser.newPage();
     await site.goto(`http://127.0.0.1:${draftPort}/`);
     await site.waitForFunction(() => document.querySelector('#h1p').textContent.includes('Индивидуальный'));
     assert.deepEqual(errors, []);
   } finally { await browser.close(); draft.close(); cabinet.close(); }
+});
+
+test('сопоставление правок: повторяющиеся тексты по порядку, сдвиг ключей, без места — не на чужое поле', () => {
+  const pageSrc = fs.readFileSync(path.join(ROOT, 'ops/content/draft-visual-page.js'), 'utf8');
+  const edSrc = fs.readFileSync(path.join(ROOT, 'sites/synapse/site-editor.html'), 'utf8');
+  const cut = (src) => src.slice(src.indexOf('  /* Сопоставление полей документа'), src.indexOf('function matchFields')) + src.slice(src.indexOf('function matchFields'), src.indexOf('\n  }\n', src.indexOf('function matchFields')) + 4);
+  const strip = (t) => t.replace(/\(такая же функция в [^)]+\)/, '');
+  assert.equal(strip(cut(pageSrc)), strip(cut(edSrc)), 'функция сопоставления одинакова на странице и в редакторе');
+  const helpers = pageSrc.slice(pageSrc.indexOf('  const sourceOf ='), pageSrc.indexOf('  /* Сопоставление полей документа'));
+  const matchFields = new Function(helpers + cut(pageSrc) + '\nreturn matchFields;')();
+  const t = (key, orig, value = orig) => ({ key, orig, value });
+  // Было: a-1 «Записаться», a-2 «Записаться» (правка). Вставили ссылку «Цены» первой — ключи сдвинулись.
+  const doc = [t('z.a-1', 'Записаться'), t('z.a-2', 'Записаться', 'Записаться онлайн')];
+  const page = [t('z.a-1', 'Цены'), t('z.a-2', 'Записаться'), t('z.a-3', 'Записаться')];
+  const pairs = matchFields(doc, page);
+  assert.equal(pairs.find(([d]) => d.value === 'Записаться онлайн')[1].key, 'z.a-3', 'правка второй кнопки осталась на второй кнопке');
+  // Правка ушла в другой блок, исходник уникален — переезжает; при двух кандидатах — остаётся без места
+  assert.equal(matchFields([t('old.p-1', 'Текст', 'Новый')], [t('new.p-4', 'Текст')])[0][1].key, 'new.p-4');
+  assert.equal(matchFields([t('old.p-1', 'Текст', 'Новый')], [t('a.p-1', 'Текст'), t('b.p-1', 'Текст')]).length, 0);
 });

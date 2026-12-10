@@ -866,7 +866,7 @@
   }
   function backgroundHtml(sec) {
     const bg = sec.background;
-    if (!bg) return '<p class="ed-status">У этого блока фон не меняется.</p>';
+    if (!bg) return siteConfig.autoFields ? '' : '<p class="ed-status">У этого блока фон не меняется.</p>'; // у автополей картинки и фоны — отдельные поля
     const current = bg.image || bg.default;
     const isCustom = !!bg.image;
     const preview = current ? `<div class="ed-bg__preview" style="background-image:url('${esc(imgUrl(current))}')"></div>` : `<div class="ed-bg__preview ed-bg__preview--empty">без картинки — видна вода</div>`;
@@ -1109,12 +1109,24 @@
     const revision = editRevision;
     saveBtn.disabled = true; setStatus('Сохраняю…');
     try {
-      const res = await apiFetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) }, true);
+      const res = await apiFetch(API, { method: 'PUT', headers: { 'Content-Type': 'application/json', 'X-Doc-Version': String(data.version || 0) }, body: JSON.stringify(data) }, true);
       data.version = res.version; data.updatedAt = res.updatedAt; dirty = editRevision !== revision;
       saveBtn.textContent = dirty ? 'Сохранить •' : 'Сохранить';
       setStatus(dirty ? `Сохранена версия ${res.version}. Есть новые несохранённые изменения.` : `Сохранено ${new Date(res.updatedAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })} · версия ${res.version}. Уже на сайте.`, dirty ? '' : 'ok');
       renderSub();
     } catch (e) {
+      if (e.status === 409 && siteConfig.autoFields) {
+        // Документ уже сохранили в другом окне: берём свежую версию и накладываем на неё свои правки — ничего не теряем.
+        try {
+          const mine = []; for (const sec of data.sections || []) for (const f of sec.fields || []) if (isEdited(f)) mine.push(JSON.parse(JSON.stringify(f)));
+          const fresh = await apiFetch(API);
+          data = fresh; if (pageSections) mergePageFields(pageSections);
+          for (const f of mine) for (const sec of data.sections) { const i = (sec.fields || []).findIndex((x) => x.key === f.key); if (i >= 0) sec.fields[i] = f; }
+          markDirty(); render(); pushDoc();
+          setStatus(`Сайт сохранили в другом окне (версия ${fresh.version}). Ваши правки наложены на неё — проверьте и нажмите «Сохранить» ещё раз.`, 'error');
+          return;
+        } catch (x) { /* не получилось — обычное сообщение ниже */ }
+      }
       if (e.status === 401) { try { sessionStorage.removeItem(KEY_STORAGE); } catch (x) {} }
       setStatus('Не сохранено: ' + e.message, 'error'); alert('Не сохранено.\n' + e.message);
     } finally { saving = false; saveBtn.disabled = false; }
@@ -1137,29 +1149,66 @@
      Новые поля добавляются; если сборщик сайта поменял исходный текст, старая правка к нему
      больше не относится — поле получает текст страницы, а редактор сообщает об этом. */
   let pageSections = null;
+  /* Документ правок всегда повторяет текущую страницу: её блоки, поля и порядок. Правка остаётся на своём ключе,
+     если исходный текст/картинка совпадает; иначе переезжает к тому же исходному тексту на новом месте
+     (например, выше вставили блок и нумерация сдвинулась). Не нашедшая места правка считается устаревшей. */
+  /* Документ правок повторяет блоки и поля текущей страницы; правки переезжают вслед за своими текстами.
+     Правка, которой на странице не нашлось места, не удаляется: остаётся в своём блоке и в истории. */
+  const sourceOf = (f) => (f.kind === 'image' ? 'img:' + (f.origSrc || '') : 'txt:' + (f.orig == null ? '' : f.orig));
+  const isEdited = (f) => !!(f.hidden || (f.style && Object.keys(f.style).length) || (f.kind === 'image' ? f.src : (f.value !== f.orig || (f.href != null && f.href !== f.origHref))));
+  /* Сопоставление полей документа с полями страницы (такая же функция в draft-visual-page.js).
+     Внутри блока поля с одинаковым исходником сопоставляются по порядку, если их число не изменилось
+     (вставили другой блок — нумерация ключей сдвинулась, а «Записаться» №2 остаётся №2); иначе — по ключу.
+     Не нашедшая места правка ищет свой исходник в других блоках, только при однозначном совпадении. */
+  function matchFields(docList, pageList) {
+    const zoneOf = (k) => String(k).split('.')[0];
+    const group = (list) => { const m = new Map(); for (const f of list) { const g = zoneOf(f.key) + '|' + sourceOf(f); if (!m.has(g)) m.set(g, []); m.get(g).push(f); } return m; };
+    const dg = group(docList); const pg = group(pageList);
+    const claimed = new Set(); const placed = new Set(); const pairs = [];
+    const pair = (df, pf) => { claimed.add(pf); placed.add(df); pairs.push([df, pf]); };
+    for (const [g, d] of dg) {
+      const p = pg.get(g) || [];
+      if (d.length === p.length) d.forEach((df, i) => pair(df, p[i]));
+      else for (const df of d) { const pf = p.find((x) => x.key === df.key && !claimed.has(x)); if (pf) pair(df, pf); }
+    }
+    for (const df of docList) {
+      if (placed.has(df) || !isEdited(df)) continue;
+      const src = sourceOf(df);
+      const free = pageList.filter((x) => !claimed.has(x) && sourceOf(x) === src);
+      const rivals = docList.filter((x) => !placed.has(x) && isEdited(x) && sourceOf(x) === src);
+      if (free.length === 1 && rivals.length === 1) pair(df, free[0]);
+    }
+    return pairs;
+  }
+  let mergeNote = null;
   function mergePageFields(sections) {
     if (!data || !Array.isArray(sections)) return;
-    let added = 0, stale = 0;
-    sections.forEach((pageSec, i) => {
-      let sec = sectionOf(pageSec.id);
-      if (!sec) {
-        sec = { id: pageSec.id, title: pageSec.title, fields: [] };
-        const prev = sections[i - 1]; const at = prev ? data.sections.findIndex((x) => x.id === prev.id) : -1;
-        data.sections.splice(at >= 0 ? at + 1 : data.sections.length, 0, sec);
-      } else sec.title = pageSec.title;
-      sec.fields ||= [];
-      for (const pf of pageSec.fields || []) {
-        const idx = sec.fields.findIndex((x) => x.key === pf.key);
-        if (idx < 0) { sec.fields.push(JSON.parse(JSON.stringify(pf))); added += 1; continue; }
-        const cur = sec.fields[idx];
-        const sameSource = pf.kind === 'image' ? cur.origSrc === pf.origSrc : cur.orig === pf.orig;
-        if (!sameSource) { if (pf.kind === 'image' ? cur.src : cur.value !== cur.orig) stale += 1; sec.fields[idx] = JSON.parse(JSON.stringify(pf)); }
-        else cur.label = pf.label;
-      }
-    });
-    // Найденные на странице поля — не правка: «несохранённые изменения» не показываем. Сохранятся вместе с первой правкой.
-    if (stale) markDirty();
-    if (stale) setStatus(`На сайте обновилась разметка: ${stale} старых правок больше не применяются — проверьте тексты и сохраните`, 'error');
+    const oldSecs = data.sections || [];
+    const old = []; const secOf = new Map();
+    for (const sec of oldSecs) for (const f of sec.fields || []) { old.push(f); secOf.set(f, sec); }
+    const page = []; for (const sec of sections) for (const pf of sec.fields || []) page.push(pf);
+    const byPage = new Map(matchFields(old, page).map(([df, pf]) => [pf, df]));
+    const placed = new Set(byPage.values());
+    let added = 0, moved = 0;
+    const carry = (pf, from) => { const f = JSON.parse(JSON.stringify(from)); f.key = pf.key; f.label = pf.label; if (pf.bg) f.bg = true; return f; };
+    const next = sections.map((pageSec) => ({ id: pageSec.id, title: pageSec.title, fields: (pageSec.fields || []).map((pf) => {
+      const df = byPage.get(pf);
+      if (!df) { added += 1; return JSON.parse(JSON.stringify(pf)); }
+      if (df.key !== pf.key && isEdited(df)) moved += 1;
+      return carry(pf, df);
+    }) }));
+    // Правки без места на странице сохраняем в их прежнем блоке: страница их не применит, но они не пропадут.
+    const lost = old.filter((f) => !placed.has(f) && isEdited(f));
+    for (const f of lost) {
+      const from = secOf.get(f); let sec = next.find((x) => x.id === from.id);
+      if (!sec) { sec = { id: from.id, title: from.title, fields: [] }; next.push(sec); }
+      const copy = JSON.parse(JSON.stringify(f)); if (sec.fields.some((x) => x.key === copy.key)) copy.key += '~old';
+      if (!sec.fields.some((x) => x.key === copy.key)) sec.fields.push(copy);
+    }
+    data.sections = next;
+    mergeNote = lost.length ? [`На сайте изменилась разметка: ${lost.length} правок не нашли свой текст на странице и сейчас не применяются (сохранены в документе) — проверьте тексты.`, 'error']
+      : moved ? [`Разметка сайта изменилась: ${moved} правок перенесены к своим текстам.`, ''] : null;
+    if (mergeNote) setStatus(...mergeNote);
     else if (added && data.version === 0) setStatus('Тексты страницы загружены. Правьте и нажмите «Сохранить».');
   }
   /* Новые блоки сайта (появились в разметке позже сохранённого документа) подтягиваем из data/site.json на сайте. */
@@ -1210,7 +1259,7 @@
 
   (async () => {
     frame.src = SITE + '/?edit=1&v=' + Date.now();
-    try { await initializeAuth(); await loadData(); await whoami(); setStatus('Готово к работе'); }
+    try { await initializeAuth(); await loadData(); await whoami(); if (mergeNote) setStatus(...mergeNote); else setStatus('Готово к работе'); }
     catch (e) { setStatus('Не удалось загрузить тексты сайта: ' + e.message, 'error'); $('#ed-inspector').innerHTML = `<p class="ed-status is-error">Не удалось загрузить: ${esc(e.message)}</p>`; }
   })();
 })();
