@@ -208,6 +208,36 @@
   let fullView = true;
   const post = (msg) => { if (parentOrigin) window.parent.postMessage(msg, parentOrigin); };
 
+  /* В рамке редактора высота iframe растёт до высоты страницы, и 100vh/100svh становятся
+     «высотой всей страницы» — блоки первого экрана раздуваются в пустой фон. Поэтому в режиме
+     правки высоты в vh/svh/dvh/lvh пересчитываем от постоянного экрана (--edit-vh). */
+  const VH_PROPS = ['height', 'min-height', 'max-height', 'flex-basis', 'top', 'bottom', 'padding-top', 'padding-bottom', 'margin-top', 'margin-bottom'];
+  const VH_UNIT = /(-?\d*\.?\d+)(s|d|l)?vh\b/g;
+  function frozenRules(rules) {
+    let out = '';
+    for (const rule of rules) {
+      if (rule.cssRules && rule.media) { const inner = frozenRules(rule.cssRules); if (inner) out += `@media ${rule.media.mediaText}{${inner}}`; continue; }
+      if (rule.cssRules && rule.conditionText != null) { const inner = frozenRules(rule.cssRules); if (inner) out += `@supports ${rule.conditionText}{${inner}}`; continue; }
+      if (!rule.style || !rule.selectorText) continue;
+      let decl = '';
+      for (const prop of VH_PROPS) {
+        const value = rule.style.getPropertyValue(prop);
+        if (value && VH_UNIT.test(value)) { VH_UNIT.lastIndex = 0; decl += `${prop}:${value.replace(VH_UNIT, (m, n) => `calc(${n} * var(--edit-vh))`)}!important;`; }
+        VH_UNIT.lastIndex = 0;
+      }
+      if (decl) out += `${rule.selectorText}{${decl}}`;
+    }
+    return out;
+  }
+  function freezeViewportUnits() {
+    let css = '';
+    for (const sheet of document.styleSheets) { try { css += frozenRules(sheet.cssRules); } catch (e) { /* чужой домен (шрифты) — пропускаем */ } }
+    const el = document.getElementById('synapse-edit-vh') || document.head.appendChild(Object.assign(document.createElement('style'), { id: 'synapse-edit-vh' }));
+    el.textContent = css;
+    const setVh = () => document.documentElement.style.setProperty('--edit-vh', (window.innerWidth < 600 ? 8.44 : 8) + 'px');
+    setVh(); window.addEventListener('resize', setVh);
+  }
+
   function enableEditMode() {
     const style = document.createElement('style');
     style.textContent = `
@@ -223,6 +253,7 @@
       .stop video.fly{display:none!important}
       .notes,.shortbtn{display:none!important}`;
     document.head.appendChild(style);
+    freezeViewportUnits();
     try { document.execCommand('defaultParagraphSeparator', false, 'br'); } catch (e) {}
 
     let current = null;

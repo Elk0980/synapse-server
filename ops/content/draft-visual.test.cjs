@@ -107,7 +107,7 @@ test('страница: находит тексты, применяет прав
     await page.waitForFunction(() => window.SynapseSiteEdit && window.SynapseSiteEdit.sections.length);
     const secs = await page.evaluate(() => window.SynapseSiteEdit.sections);
     const ids = secs.map((s) => s.id);
-    assert.deepEqual(ids, ['header', 's1', 's2', 'uslugi', 'footer']);
+    assert.deepEqual(ids, ['header', 'land', 's1', 's2', 'uslugi', 'footer']);
     const s1 = secs.find((s) => s.id === 's1').fields;
     const h1 = s1.find((f) => f.key === 's1.h1-1');
     assert.equal(h1.orig, 'Консультация врача-стоматолога — <em>бесплатно</em>');
@@ -148,6 +148,11 @@ test('редактор кабинета: Небо открывается, пра
     assert.match(await page.title(), /Небо/);
     assert.equal(await page.$eval('.ed-bar a', (a) => a.textContent), 'Файлы сайта');
     const frame = page.frameLocator('#ed-frame');
+    // Найденные поля — не правка: редактор не пишет о несохранённых изменениях
+    assert.doesNotMatch(await page.$eval('#ed-status', (e) => e.textContent), /несохран/);
+    // 100svh в рамке считается от экрана, а не от всей высоты страницы — первый экран не раздувается
+    const landH = await (await (await page.$('#ed-frame')).contentFrame()).evaluate(() => document.getElementById('land').offsetHeight);
+    assert.ok(landH > 400 && landH < 1200, 'высота первого экрана в рамке: ' + landH);
     await frame.locator('#h1p').dblclick();
     await frame.locator('#h1p').press('End');
     await frame.locator('#h1p').type(' Индивидуальный подход.');
@@ -157,7 +162,7 @@ test('редактор кабинета: Небо открывается, пра
     await frame.locator('#h1p').hover(); await page.mouse.wheel(0, 200);
     assert.equal(await (await (await page.$('#ed-frame')).contentFrame()).evaluate(() => window.wheels), 0);
     // Кнопка «Записаться» в редакторе не открывает окно записи
-    await frame.locator('header [data-book]').click();
+    await frame.locator('header [data-book]').dispatchEvent('click');
     assert.equal(await (await (await page.$('#ed-frame')).contentFrame()).evaluate(() => document.body.dataset.sheet || ''), '');
     await page.click('#ed-save');
     await page.waitForFunction(() => /Сохранено/.test(document.querySelector('#ed-status').textContent));
@@ -166,6 +171,7 @@ test('редактор кабинета: Небо открывается, пра
     assert.equal(saved.value, 'Уютные клиники. Индивидуальный подход.');
     assert.equal(saved.orig, 'Уютные клиники.');
     // Правка в поле справа после правки на месте тоже доходит до страницы в рамке
+    await frame.locator('#h1p').click();
     await page.fill('textarea[data-field="s1.p-1"]', 'Уютные клиники. Индивидуальный подход!');
     await frame.locator('#h1p').click();
     const inFrame = await (await page.$('#ed-frame')).contentFrame();
