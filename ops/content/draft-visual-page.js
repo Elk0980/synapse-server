@@ -76,15 +76,25 @@
     if (el.tagName === 'A' && !/^#|^\//.test(el.getAttribute('href') || '') && /^(tel|mailto):/i.test(el.getAttribute('href') || '')) return 'Телефон или почта';
     return LABELS[el.tagName] || 'Текст';
   }
+  /* Фон блока: url(...) из CSS, без градиентов. Длинные data:-картинки храним как короткий отпечаток. */
+  function bgUrl(el) {
+    const m = /url\((['"]?)(.*?)\1\)/.exec(getComputedStyle(el).backgroundImage || '');
+    return m ? m[2] : '';
+  }
+  function bgId(url) {
+    if (!/^data:/i.test(url)) return url;
+    let h = 2166136261; for (let i = 0; i < url.length; i++) { h ^= url.charCodeAt(i); h = Math.imul(h, 16777619); }
+    return 'bg-data:' + url.length + ':' + (h >>> 0).toString(16);
+  }
   function scan() {
     fields.clear();
     const byZone = new Map();
     let zoneCount = 0;
     const counters = new Map();
-    const add = (el, make) => {
+    const add = (el, make, tagName) => {
       const z = zoneOf(el); const id = zoneId(z);
       if (!byZone.has(id)) byZone.set(id, { id, title: zoneTitle(z, id, ++zoneCount), fields: [] });
-      const tag = el.tagName.toLowerCase();
+      const tag = tagName || el.tagName.toLowerCase();
       const n = (counters.get(id + '|' + tag) || 0) + 1; counters.set(id + '|' + tag, n);
       const key = `${id}.${tag}-${n}`;
       const field = make(key);
@@ -111,6 +121,12 @@
             return f;
           });
           continue;
+        }
+        // Крупный блок с фоновой картинкой (например, фото первого экрана в CSS) — отдельное поле «Фон».
+        const bg = bgUrl(child);
+        if (bg && child.offsetWidth * child.offsetHeight >= 200 * 150) {
+          add(child, (key) => ({ key, label: 'Фоновая картинка', kind: 'image', bg: true, value: '', src: '', origSrc: bgId(bg) }), 'bg');
+          child.dataset.editBg = '1';
         }
         walk(child);
       }
@@ -170,6 +186,14 @@
         const wanted = safeSrc(f.src) || base.origSrc;
         // Ключ img-N сдвинулся (другая картинка на странице) — не трогаем ни src, ни стиль.
         if (f.origSrc && f.origSrc !== base.origSrc) continue;
+        if (base.bg) {
+          // Фон: сначала вернуть исходный style блока, потом подменить только картинку; «скрыть» убирает фон, не текст.
+          applyStyle(entry, f.style, false);
+          const own = safeSrc(f.src);
+          if (f.hidden) el.style.backgroundImage = 'none';
+          else if (own) el.style.backgroundImage = `url("${own}")`;
+          continue;
+        }
         setImage(el, wanted);
         applyStyle(entry, f.style, f.hidden);
         continue;
@@ -258,7 +282,7 @@
     const select = (el, edit) => {
       if (current && current !== el) deselect();
       current = el; el.classList.add('is-editing');
-      if (edit && el.tagName !== 'IMG') { el.setAttribute('contenteditable', 'true'); try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }
+      if (edit && el.tagName !== 'IMG' && !el.dataset.editBg) { el.setAttribute('contenteditable', 'true'); try { el.focus({ preventScroll: true }); } catch (e) { el.focus(); } }
       post({ type: 'alvi-edit-select', key: el.getAttribute('data-edit'), sectionId: zoneFor(el), rect: rectOf(el) });
     };
 
