@@ -99,7 +99,9 @@
       const n = (counters.get(id + '|' + tag) || 0) + 1; counters.set(id + '|' + tag, n);
       // Стабильный ключ: data-edit-key или id элемента; иначе — по порядку (переживёт вставку блока через перенос по исходному тексту).
       const stable = el.getAttribute('data-edit-key') || el.id;
-      const key = stable && /^[\w-]{1,60}$/.test(stable) ? `${id}.${tag}.${stable}` : `${id}.${tag}-${n}`;
+      let key = stable && /^[\w-]{1,60}$/.test(stable) ? `${id}.${tag}.${stable}` : `${id}.${tag}-${n}`;
+      if (fields.has(key)) key = `${id}.${tag}-${n}`; // повторный id/data-edit-key — ключ по порядку
+      if (fields.has(key)) return;
       const field = make(key);
       el.setAttribute('data-edit', key);
       byZone.get(id).fields.push(field);
@@ -178,23 +180,35 @@
   /* Какой элемент страницы получает правку. Сначала — по ключу, если исходник совпадает; иначе правка
      находит свой исходный текст/картинку на новом месте (блок вставили выше — нумерация сдвинулась). */
   const sourceOf = (f) => (f.kind === 'image' ? 'img:' + (f.origSrc || '') : 'txt:' + (f.orig == null ? '' : f.orig));
+  const isEdited = (f) => !!(f.hidden || (f.style && Object.keys(f.style).length) || (f.kind === 'image' ? f.src : (f.value !== f.orig || (f.href != null && f.href !== f.origHref))));
+  /* Сопоставление полей документа с полями страницы (такая же функция в site-editor.html).
+     Внутри блока поля с одинаковым исходником сопоставляются по порядку, если их число не изменилось
+     (вставили другой блок — нумерация ключей сдвинулась, а «Записаться» №2 остаётся №2); иначе — по ключу.
+     Не нашедшая места правка ищет свой исходник в других блоках, только при однозначном совпадении. */
+  function matchFields(docList, pageList) {
+    const zoneOf = (k) => String(k).split('.')[0];
+    const group = (list) => { const m = new Map(); for (const f of list) { const g = zoneOf(f.key) + '|' + sourceOf(f); if (!m.has(g)) m.set(g, []); m.get(g).push(f); } return m; };
+    const dg = group(docList); const pg = group(pageList);
+    const claimed = new Set(); const placed = new Set(); const pairs = [];
+    const pair = (df, pf) => { claimed.add(pf); placed.add(df); pairs.push([df, pf]); };
+    for (const [g, d] of dg) {
+      const p = pg.get(g) || [];
+      if (d.length === p.length) d.forEach((df, i) => pair(df, p[i]));
+      else for (const df of d) { const pf = p.find((x) => x.key === df.key && !claimed.has(x)); if (pf) pair(df, pf); }
+    }
+    for (const df of docList) {
+      if (placed.has(df) || !isEdited(df)) continue;
+      const src = sourceOf(df);
+      const free = pageList.filter((x) => !claimed.has(x) && sourceOf(x) === src);
+      const rivals = docList.filter((x) => !placed.has(x) && isEdited(x) && sourceOf(x) === src);
+      if (free.length === 1 && rivals.length === 1) pair(df, free[0]);
+    }
+    return pairs;
+  }
   function resolve(doc) {
     const all = []; for (const sec of doc.sections) for (const f of sec.fields || []) all.push(f);
-    const claimed = new Set(); const out = []; const rest = [];
-    for (const f of all) {
-      const entry = fields.get(f.key);
-      const exact = entry && (sourceOf(f) === sourceOf(entry.field) || (entry.field.kind === 'image' && !f.origSrc));
-      if (exact && !claimed.has(f.key)) { claimed.add(f.key); out.push([f, f.key]); } else rest.push(f);
-    }
-    for (const f of rest) {
-      if (f.kind === 'image' ? !f.origSrc : f.orig == null) continue;
-      const src = sourceOf(f); const zone = String(f.key).split('.')[0];
-      const free = [...fields.entries()].filter(([k, e]) => !claimed.has(k) && sourceOf(e.field) === src);
-      const same = free.filter(([k]) => k.split('.')[0] === zone);
-      const pick = same.length === 1 ? same[0] : (!same.length && free.length === 1 ? free[0] : null);
-      if (pick) { claimed.add(pick[0]); out.push([f, pick[0]]); }
-    }
-    return out;
+    const page = [...fields.values()].map((e) => e.field);
+    return matchFields(all, page).map(([df, pf]) => [df, pf.key]);
   }
   function apply(doc, skipKey) {
     if (!doc || !Array.isArray(doc.sections)) return;

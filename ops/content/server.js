@@ -1529,8 +1529,10 @@ const server = http.createServer(async (request, response) => {
       if (base !== undefined) {
         const latest = latestStmt.get(key);
         const current = latest ? latest.version : 0;
-        if (!/^\d+$/.test(String(base)) || Number(base) !== current) {
-          fail(409, `Документ уже изменён в другом окне (версия ${current}, у вас ${base}). Обновите редактор, правки сохранятся в истории.`);
+        // Документ из seed хранит свою версию в теле (её и видит редактор) — она тоже считается актуальной.
+        let bodyVersion = null; try { bodyVersion = latest ? JSON.parse(latest.body).version : null; } catch (e) { /* битое тело — сверяем только с номером строки */ }
+        if (!/^\d+$/.test(String(base)) || (Number(base) !== current && Number(base) !== bodyVersion)) {
+          fail(409, `Документ уже изменён в другом окне (версия ${current}, у вас ${base}).`);
         }
       }
       const saved = saveVersion(key, doc, author);
