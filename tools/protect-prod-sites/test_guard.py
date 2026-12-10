@@ -364,6 +364,10 @@ class AdmissionTests(unittest.TestCase):
                          ['guard-tests', 'process-check'])
         with self.assertRaises(ValueError):
             self.run_ci([runs], workflows=[wf(3, 'success'), wf(2, 'failure')])
+        # A failed push-triggered run of the same workflow is not hidden by a newer PR run.
+        push = {**wf(3, 'failure'), 'event': 'push'}
+        with self.assertRaises(ValueError):
+            self.run_ci([runs], workflows=[push, wf(4, 'success'), tests])
 
     def test_workflow_without_jobs_is_not_invisible(self):
         broken = {'id': 50, 'path': '.github/workflows/broken.yml', 'event': 'pull_request',

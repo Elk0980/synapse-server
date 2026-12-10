@@ -315,7 +315,7 @@ def ci_snapshot(repo, sha):
         if run.get('path') == TRUSTED_WORKFLOW and run.get('event') == 'pull_request_target':
             continue
         # A later event (edited, labeled, push) supersedes an older run of the same workflow.
-        key = run.get('path') or run.get('name')
+        key = (run.get('path') or run.get('name'), run.get('event'))
         if key not in newest or run.get('id', 0) > newest[key].get('id', 0):
             newest[key] = run
     current = {run.get('check_suite_id') for run in newest.values()}
