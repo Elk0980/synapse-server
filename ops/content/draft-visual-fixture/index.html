@@ -1,0 +1,24 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Фикстура черновика</title>
+<script>
+document.addEventListener('DOMContentLoaded',function(){var t=new URLSearchParams(location.search).get('t');if(t==='implant'){document.getElementById('h1x').textContent='Имплантация зубов';}});
+</script>
+<style>.stop{min-height:100vh}.cap{opacity:0}.stop.on .cap{opacity:1}</style></head><body>
+<header class="top"><a class="logo" href="#s1">небо<small>СТОМАТОЛОГИЯ</small></a><nav><a href="#uslugi">Услуги и цены</a></nav><button class="btn sm" data-book>Записаться</button></header>
+<main>
+<section class="stop on" id="s1">
+  <picture><source media="(min-aspect-ratio:1/1)" srcset="/tour-media/p1.jpg"><img src="/tour-media/g1.jpg" alt="Дом ЖК"></picture>
+  <div class="cap"><span class="eye">Стоматология · Иркутск</span>
+  <h1 id="h1x">Консультация врача&#8209;стоматолога — <em class="fbig">бесплатно</em></h1>
+  <p id="h1p">Уютные клиники.</p>
+  <div class="row"><button class="btn lt" data-book>Записаться на консультацию</button><a class="btn gh" href="#uslugi">Услуги и цены</a></div></div>
+</section>
+<section class="stop" id="s2"><div class="cap"><h2>О нас говорят
+пациенты.</h2><div class="chips"><a class="chip" href="https://2gis.ru/x"><span>2ГИС</span><b>★ 5,0</b></a></div></div></section>
+<section class="sec" id="uslugi"><h2>Услуги и цены</h2><div class="pr"><span>Лечение кариеса</span><b>от 4 000 ₽</b></div><a class="tel" href="tel:+79500926004">+7 950 092-60-04</a></section>
+</main>
+<footer><p>© Небо</p></footer>
+<script>
+var wheels=0;window.addEventListener('wheel',function(e){wheels++;e.preventDefault();},{passive:false});
+document.addEventListener('click',function(e){if(e.target.closest('[data-book]'))document.body.dataset.sheet='open';});
+</script>
+</body></html>
