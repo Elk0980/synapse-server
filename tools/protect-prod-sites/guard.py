@@ -23,8 +23,10 @@ CADDYFILE = 'caddy/Caddyfile'
 COMPOSE = 'docker-compose.yml'
 # Домен с этой подстрокой — служебный адрес Synapse, а не купленный домен клиента.
 WORKSHOP_DOMAIN_MARK = 'synapse'
-# Собственная проверка допуска (job этого workflow) в ожидании CI не учитывается.
-SELF_CHECKS = {'site-path-approval'}
+# Собственная проверка допуска: исключаются только запуски этого доверенного workflow.
+TRUSTED_WORKFLOW = '.github/workflows/protect-prod-sites.yml'
+# Обязательные проверки задаёт базовая ветка: они должны быть именно success (не skipped).
+REQUIRED_CHECKS = {'guard-tests', 'process-check'}
 GREEN = {'success', 'skipped', 'neutral'}
 # Сама защита и путь выкладки на боевой сервер: правка меняет правила или обходит их.
 PROTECTION_PREFIXES = ('.github/', 'caddy/', 'tools/protect-prod-sites/',
@@ -286,30 +288,75 @@ def evaluate(pr, files, expected_sha, layout=None):
             'sample': ['%s — %s' % item for item in list(found.items())[:5]]}
 
 
+def fetch_all(repo, endpoint, key):
+    """All pages of a list endpoint; fail closed if the count cannot be confirmed."""
+    items, page = [], 1
+    while True:
+        data = fetch_json(repo, endpoint + '&page=' + str(page))
+        batch = data.get(key, [])
+        items.extend(batch)
+        total = data.get('total_count')
+        if not isinstance(total, int):
+            raise ValueError('API не сообщил число записей; закрытый отказ')
+        if len(items) >= total or not batch:
+            if len(items) < total:
+                raise ValueError('API отдал не все записи; закрытый отказ')
+            return items
+        page += 1
+        if page > 30:
+            raise ValueError('Слишком много записей CI; закрытый отказ')
+
+
+def own_suites(repo, sha):
+    """Check suites of this trusted workflow (pull_request_target always runs base code)."""
+    runs = fetch_all(repo, '/actions/runs?head_sha=' + sha + '&per_page=100', 'workflow_runs')
+    return {run.get('check_suite_id') for run in runs
+            if run.get('path') == TRUSTED_WORKFLOW and run.get('event') == 'pull_request_target'}
+
+
+def ci_snapshot(repo, sha):
+    own = own_suites(repo, sha)
+    latest = {}
+    for run in fetch_all(repo, '/commits/' + sha + '/check-runs?per_page=100', 'check_runs'):
+        suite = (run.get('check_suite') or {}).get('id')
+        if suite in own:
+            continue
+        # A re-run supersedes an older run of the same job only inside the same workflow run;
+        # a same-named job in another workflow is checked separately.
+        key = (suite, run.get('name'))
+        if key not in latest or run.get('id', 0) > latest[key].get('id', 0):
+            latest[key] = run
+    runs = list(latest.values())
+    statuses = [st for st in fetch_json(repo, '/commits/' + sha + '/status?per_page=100').get('statuses', [])
+                if st.get('context') != STATUS_CONTEXT]
+    return runs, statuses
+
+
 def wait_for_ci(repo, sha, timeout=1080, settle=90, interval=20, sleep=time.sleep, clock=time.monotonic):
-    """Wait until every other check run on the exact head is completed and green (fail closed)."""
+    """Wait until every other check on the exact head is completed and green (fail closed).
+
+    REQUIRED_CHECKS come from the trusted base branch and must finish with exactly 'success'.
+    """
     start = clock()
     while True:
-        data = fetch_json(repo, '/commits/' + sha + '/check-runs?per_page=100')
-        latest = {}
-        for run in data.get('check_runs', []):
-            name = run.get('name')
-            if name in SELF_CHECKS:
-                continue
-            # A re-run supersedes an older cancelled/failed run of the same check.
-            if name not in latest or run.get('id', 0) > latest[name].get('id', 0):
-                latest[name] = run
-        runs = list(latest.values())
+        runs, statuses = ci_snapshot(repo, sha)
         failed = sorted({run.get('name', '?') for run in runs
-                         if run.get('status') == 'completed' and run.get('conclusion') not in GREEN})
-        if failed:
-            raise ValueError('CI красный: ' + ', '.join(failed))
-        pending = [run for run in runs if run.get('status') != 'completed']
+                         if run.get('status') == 'completed' and run.get('conclusion') not in GREEN}
+                        | {st.get('context', '?') for st in statuses if st.get('state') in ('failure', 'error')})
+        done_ok = {run.get('name') for run in runs
+                   if run.get('status') == 'completed' and run.get('conclusion') == 'success'}
+        weak = sorted(name for name in REQUIRED_CHECKS
+                      if any(run.get('name') == name and run.get('status') == 'completed' for run in runs)
+                      and name not in done_ok)
+        if failed or weak:
+            raise ValueError('CI красный: ' + ', '.join(failed + weak))
+        pending = ([run for run in runs if run.get('status') != 'completed']
+                   + [st for st in statuses if st.get('state') == 'pending'])
         elapsed = clock() - start
-        if runs and not pending and elapsed >= settle:
+        if not pending and REQUIRED_CHECKS <= done_ok and elapsed >= settle:
             return sorted({run.get('name', '?') for run in runs})
         if elapsed >= timeout:
-            raise ValueError('CI не завершился вовремя или не запускался; закрытый отказ')
+            raise ValueError('CI не завершился вовремя или обязательные проверки не запускались; закрытый отказ')
         sleep(interval)
 
 

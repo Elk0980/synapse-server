@@ -256,46 +256,104 @@ class AdmissionTests(unittest.TestCase):
 
     # --- Ожидание зелёного CI для чистовых сайтов и защиты (10.12) ---
 
-    def run_ci(self, snapshots, timeout=300, settle=60):
+    def run_ci(self, snapshots, timeout=300, settle=60, statuses=(), own_suite=99):
         clock = {'t': 0}
         def sleep(seconds):
             clock['t'] += seconds
         responses = iter(snapshots)
         last = {'v': None}
+        sha = 'a' * 40
         def fetch(repo, endpoint):
-            self.assertEqual(endpoint, '/commits/' + 'a' * 40 + '/check-runs?per_page=100')
-            last['v'] = next(responses, last['v'])
-            return {'check_runs': last['v']}
+            if endpoint.startswith('/actions/runs?head_sha=' + sha):
+                runs = [{'path': guard.TRUSTED_WORKFLOW, 'event': 'pull_request_target', 'check_suite_id': own_suite},
+                        {'path': guard.TRUSTED_WORKFLOW, 'event': 'pull_request', 'check_suite_id': 7}]
+                return {'total_count': 2, 'workflow_runs': runs}
+            if endpoint.startswith('/commits/' + sha + '/status'):
+                return {'statuses': list(statuses)}
+            self.assertTrue(endpoint.startswith('/commits/' + sha + '/check-runs?per_page=100&page='))
+            if endpoint.endswith('page=1'):
+                last['v'] = next(responses, last['v'])
+                return {'total_count': len(last['v']), 'check_runs': last['v']}
+            return {'total_count': len(last['v']), 'check_runs': []}
         with patch.object(guard, 'fetch_json', side_effect=fetch):
-            return guard.wait_for_ci('owner/repo', 'a' * 40, timeout=timeout, settle=settle,
+            return guard.wait_for_ci('owner/repo', sha, timeout=timeout, settle=settle,
                                      interval=20, sleep=sleep, clock=lambda: clock['t'])
 
+    @staticmethod
+    def done(name, conclusion='success', suite=1, run_id=1):
+        return {'id': run_id, 'name': name, 'status': 'completed', 'conclusion': conclusion,
+                'check_suite': {'id': suite}}
+
+    def required(self):
+        return [self.done('guard-tests', suite=2), self.done('process-check', suite=3)]
+
     def test_ci_all_green_after_settle(self):
-        done = lambda name, c='success': {'name': name, 'status': 'completed', 'conclusion': c}
-        running = {'name': 'checks', 'status': 'in_progress', 'conclusion': None}
-        own = {'name': 'site-path-approval', 'status': 'in_progress', 'conclusion': None}
-        result = self.run_ci([[own], [own, running, done('guard-tests')],
-                              [own, done('checks'), done('guard-tests'), done('spec', 'skipped')]])
-        self.assertEqual(result, ['checks', 'guard-tests', 'spec'])
+        running = {'name': 'checks', 'status': 'in_progress', 'conclusion': None, 'check_suite': {'id': 1}}
+        own = {'name': 'site-path-approval', 'status': 'in_progress', 'conclusion': None, 'check_suite': {'id': 99}}
+        result = self.run_ci([[own], [own, running] + self.required(),
+                              [own, self.done('checks'), self.done('spec', 'skipped', suite=4)] + self.required()])
+        self.assertEqual(result, ['checks', 'guard-tests', 'process-check', 'spec'])
 
     def test_ci_red_fails_immediately(self):
         for conclusion in ('failure', 'cancelled', 'timed_out', 'action_required', None):
             with self.subTest(conclusion=conclusion), self.assertRaises(ValueError) as error:
-                self.run_ci([[{'name': 'checks', 'status': 'completed', 'conclusion': conclusion}]])
+                self.run_ci([[self.done('checks', conclusion)] + self.required()])
             self.assertIn('checks', str(error.exception))
 
+    def test_required_checks_must_succeed_not_skip(self):
+        with self.assertRaises(ValueError) as error:
+            self.run_ci([[self.done('guard-tests', 'skipped', suite=2), self.done('process-check', suite=3)]])
+        self.assertIn('guard-tests', str(error.exception))
+        # Missing required check: wait, then fail closed.
+        with self.assertRaises(ValueError):
+            self.run_ci([[self.done('process-check', suite=3), self.done('checks')]])
+
     def test_ci_never_finishes_or_never_starts_fails_closed(self):
-        for runs in ([], [{'name': 'checks', 'status': 'queued'}],
-                     [{'name': 'site-path-approval', 'status': 'completed', 'conclusion': 'success'}]):
+        for runs in ([], [{'name': 'checks', 'status': 'queued', 'check_suite': {'id': 1}}],
+                     [self.done('site-path-approval', suite=99)]):
             with self.subTest(runs=runs), self.assertRaises(ValueError):
                 self.run_ci([runs])
 
-    def test_ci_rerun_supersedes_cancelled_run(self):
-        old = {'id': 1, 'name': 'guard-tests', 'status': 'completed', 'conclusion': 'cancelled'}
-        new = {'id': 2, 'name': 'guard-tests', 'status': 'completed', 'conclusion': 'success'}
-        self.assertEqual(self.run_ci([[new, old]]), ['guard-tests'])
+    def test_ci_rerun_supersedes_only_within_same_workflow_run(self):
+        old = self.done('guard-tests', 'cancelled', suite=2, run_id=1)
+        new = self.done('guard-tests', suite=2, run_id=2)
+        self.assertEqual(self.run_ci([[new, old, self.done('process-check', suite=3)]]),
+                         ['guard-tests', 'process-check'])
         with self.assertRaises(ValueError):
-            self.run_ci([[{**old, 'id': 3}, {**new, 'id': 2}]])
+            self.run_ci([[{**old, 'id': 3}, new, self.done('process-check', suite=3)]])
+        # A same-named green job from another workflow does not hide the red one.
+        with self.assertRaises(ValueError):
+            self.run_ci([[old, self.done('guard-tests', suite=5, run_id=9), self.done('process-check', suite=3)]])
+
+    def test_only_trusted_workflow_runs_are_skipped(self):
+        # A PR job named like the admission job is still checked.
+        with self.assertRaises(ValueError):
+            self.run_ci([self.required() + [self.done('site-path-approval', 'failure', suite=7)]])
+        self.assertEqual(self.run_ci([self.required() + [self.done('site-path-approval', 'failure', suite=99)]]),
+                         ['guard-tests', 'process-check'])
+
+    def test_legacy_statuses_are_checked(self):
+        with self.assertRaises(ValueError):
+            self.run_ci([self.required()], statuses=[{'context': 'ext', 'state': 'failure'}])
+        with self.assertRaises(ValueError):
+            self.run_ci([self.required()], statuses=[{'context': 'ext', 'state': 'pending'}])
+        self.assertEqual(self.run_ci([self.required()], statuses=[
+            {'context': guard.STATUS_CONTEXT, 'state': 'pending'}, {'context': 'ext', 'state': 'success'}]),
+            ['guard-tests', 'process-check'])
+
+    def test_check_runs_are_paginated_fail_closed(self):
+        pages = {1: {'total_count': 150, 'check_runs': [self.done('x%d' % i, run_id=i) for i in range(100)]},
+                 2: {'total_count': 150, 'check_runs': [self.done('red', 'failure', run_id=500)]},
+                 3: {'total_count': 150, 'check_runs': []}}
+        def fetch(repo, endpoint):
+            return pages[int(endpoint.rsplit('=', 1)[1])]
+        with patch.object(guard, 'fetch_json', side_effect=fetch), self.assertRaises(ValueError):
+            guard.fetch_all('owner/repo', '/commits/a/check-runs?per_page=100', 'check_runs')
+        pages[2]['check_runs'] = [self.done('x%d' % i, run_id=i) for i in range(100, 150)]
+        with patch.object(guard, 'fetch_json', side_effect=fetch):
+            self.assertEqual(len(guard.fetch_all('owner/repo', '/x?per_page=100', 'check_runs')), 150)
+        with patch.object(guard, 'fetch_json', return_value={'check_runs': []}), self.assertRaises(ValueError):
+            guard.fetch_all('owner/repo', '/x?per_page=100', 'check_runs')
 
     def test_unprivileged_selftest_does_not_wait_for_ci(self):
         event = {'pull_request': {'number': 1, 'head': {'sha': 'a' * 40}}}
@@ -312,6 +370,7 @@ class AdmissionTests(unittest.TestCase):
     def test_trusted_workflow_can_read_checks_and_wait(self):
         workflow = (ROOT / '.github/workflows/protect-prod-sites.yml').read_text(encoding='utf-8')
         self.assertIn('checks: read', workflow)
+        self.assertIn('actions: read', workflow)
         self.assertRegex(workflow, r'timeout-minutes: (?:1[89]|[2-9]\d)')
 
     def test_status_rejects_invalid_target(self):
