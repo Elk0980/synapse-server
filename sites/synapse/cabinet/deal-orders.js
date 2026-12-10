@@ -157,6 +157,8 @@
 
 
   function nextStep(){
+    // A working company's own deal (not Synapse sales) is led by its recorded next step and story.
+    if(deal.nextAction&&ctx.scopeParams().companyCode!=='synapse-business')return `<section class="order-stage-guide" data-deal-next><h2>Следующий шаг</h2><p><strong>${h(deal.nextAction)}</strong>${deal.nextDate?' · до '+h(deal.nextDate):''}</p>${deal.description?`<p style="white-space:pre-line">${h(deal.description)}</p>`:''}</section>`;
     let text,target;
     if(!deal.brief?.goal||!deal.brief?.acceptance){text='Уточните задачу клиента и критерии результата: это основа предложения.';target='brief';}
     else if(!deal.estimate?.length){text='Заполните смету под задачу клиента.';target='estimate';}

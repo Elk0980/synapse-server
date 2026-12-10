@@ -1,6 +1,6 @@
 # План 378
 
-Владелец: Claude (тред «Завести клиентов ТайСабай в CRM»). Разрешённые файлы: `ops/crm/server.js` (функция `contactDeals`, поле `deals` в `relationRows('contacts')`), `sites/synapse/cabinet/clients.js` (блок «Сделки» в карточке контакта), новый тест `ops/crm/contact-deals-http.test.js`, эта папка.
+Владелец: Claude (тред «Завести клиентов ТайСабай в CRM»). Разрешённые файлы: `ops/crm/server.js` (функция `contactDeals`, поле `deals` в `relationRows('contacts')`), `sites/synapse/cabinet/clients.js` (блок «Сделки» в карточке контакта), `sites/synapse/cabinet/deal-orders.js` (функция `nextStep`), новый тест `ops/crm/contact-deals-http.test.js`, эта папка.
 
 Переиспользуем: `deal_participants`, `deal_orders`, `dealOrders.rules()` для названий этапов, маршрут кабинета `#deals/new?companyId&contactId`. Миграций нет.
 
