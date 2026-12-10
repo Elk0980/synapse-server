@@ -560,7 +560,7 @@ function corsHeaders(request) {
     return {
       'access-control-allow-origin': origin,
       'access-control-allow-methods': 'GET, PUT, POST, PATCH, DELETE, OPTIONS',
-      'access-control-allow-headers': 'Content-Type, X-API-Key, X-Author, X-Filename, X-File-Name, X-CSRF-Token',
+      'access-control-allow-headers': 'Content-Type, X-API-Key, X-Author, X-Filename, X-File-Name, X-CSRF-Token, X-Doc-Version',
       'vary': 'Origin',
     };
   }
@@ -1524,6 +1524,15 @@ const server = http.createServer(async (request, response) => {
       const validator = DOCUMENT_VALIDATORS[parts[2]];
       if (!validator) fail(404, 'Неизвестный тип документа');
       validator(doc);
+      // Защита от записи поверх более новой версии: редактор сообщает, от какой версии он правил.
+      const base = request.headers['x-doc-version'];
+      if (base !== undefined) {
+        const latest = latestStmt.get(key);
+        const current = latest ? latest.version : 0;
+        if (!/^\d+$/.test(String(base)) || Number(base) !== current) {
+          fail(409, `Документ уже изменён в другом окне (версия ${current}, у вас ${base}). Обновите редактор, правки сохранятся в истории.`);
+        }
+      }
       const saved = saveVersion(key, doc, author);
       return reply(200, { ok: true, key, ...saved });
     }

@@ -97,7 +97,9 @@
       if (!byZone.has(id)) byZone.set(id, { id, title: zoneTitle(z, id, ++zoneCount), fields: [] });
       const tag = tagName || el.tagName.toLowerCase();
       const n = (counters.get(id + '|' + tag) || 0) + 1; counters.set(id + '|' + tag, n);
-      const key = `${id}.${tag}-${n}`;
+      // Стабильный ключ: data-edit-key или id элемента; иначе — по порядку (переживёт вставку блока через перенос по исходному тексту).
+      const stable = el.getAttribute('data-edit-key') || el.id;
+      const key = stable && /^[\w-]{1,60}$/.test(stable) ? `${id}.${tag}.${stable}` : `${id}.${tag}-${n}`;
       const field = make(key);
       el.setAttribute('data-edit', key);
       byZone.get(id).fields.push(field);
@@ -173,12 +175,33 @@
       s.setAttribute('srcset', src === el.dataset.origSrc ? s.getAttribute('data-orig-srcset') : src);
     });
   }
+  /* Какой элемент страницы получает правку. Сначала — по ключу, если исходник совпадает; иначе правка
+     находит свой исходный текст/картинку на новом месте (блок вставили выше — нумерация сдвинулась). */
+  const sourceOf = (f) => (f.kind === 'image' ? 'img:' + (f.origSrc || '') : 'txt:' + (f.orig == null ? '' : f.orig));
+  function resolve(doc) {
+    const all = []; for (const sec of doc.sections) for (const f of sec.fields || []) all.push(f);
+    const claimed = new Set(); const out = []; const rest = [];
+    for (const f of all) {
+      const entry = fields.get(f.key);
+      const exact = entry && (sourceOf(f) === sourceOf(entry.field) || (entry.field.kind === 'image' && !f.origSrc));
+      if (exact && !claimed.has(f.key)) { claimed.add(f.key); out.push([f, f.key]); } else rest.push(f);
+    }
+    for (const f of rest) {
+      if (f.kind === 'image' ? !f.origSrc : f.orig == null) continue;
+      const src = sourceOf(f); const zone = String(f.key).split('.')[0];
+      const free = [...fields.entries()].filter(([k, e]) => !claimed.has(k) && sourceOf(e.field) === src);
+      const same = free.filter(([k]) => k.split('.')[0] === zone);
+      const pick = same.length === 1 ? same[0] : (!same.length && free.length === 1 ? free[0] : null);
+      if (pick) { claimed.add(pick[0]); out.push([f, pick[0]]); }
+    }
+    return out;
+  }
   function apply(doc, skipKey) {
     if (!doc || !Array.isArray(doc.sections)) return;
     lastDoc = doc;
     const fonts = [];
-    for (const sec of doc.sections) for (const f of sec.fields || []) {
-      const entry = fields.get(f.key); if (!entry) continue;
+    for (const [f, key] of resolve(doc)) {
+      const entry = fields.get(key);
       const el = entry.el; const base = entry.field;
       if (f.style && f.style.font) fonts.push(f.style.font);
       if (base.kind === 'image') {
@@ -204,7 +227,7 @@
       }
       // Правку применяем, только если исходный текст на странице совпадает с исходным текстом правки.
       if (f.orig !== base.orig) continue;
-      if (f.key !== skipKey) {
+      if (key !== skipKey) {
         const current = valueOf(el);
         // Текст, который сайт поменял сам (например, заголовок под объявление ?t=), не трогаем.
         const ours = current === base.orig || current === entry.applied;
