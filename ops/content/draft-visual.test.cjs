@@ -1,0 +1,180 @@
+// Визуальный редактор черновика (Небо): модуль хоста черновика + скрипт страницы + редактор кабинета.
+// Запуск: node --test ops/content/draft-visual.test.cjs  (нужен playwright с chromium)
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const http = require('node:http');
+const { createDraftVisual, VISUAL_DRAFTS, TAG } = require('./draft-visual');
+
+const ROOT = path.resolve(__dirname, '../..');
+const FIXTURE = path.join(__dirname, 'draft-visual-fixture');
+const DRAFT = { id: 'site-77e4e3404d3af8980796', company_code: 'nebo' };
+
+function memoryDocs() {
+  const rows = new Map();
+  return {
+    read: (key) => rows.get(key) || null,
+    write: (key, doc) => { const prev = rows.get(key); const version = prev ? prev.version + 1 : 1; rows.set(key, { version, body: JSON.stringify(doc) }); return version; },
+  };
+}
+function fakeResponse() {
+  const res = { status: 0, headers: {}, body: null, writeHead(s, h) { this.status = s; this.headers = h; }, end(b) { this.body = b === undefined ? null : Buffer.from(b); } };
+  return res;
+}
+
+test('модуль хоста: только сайты из списка и только своя компания', () => {
+  const docs = memoryDocs();
+  const assets = fs.mkdtempSync(path.join(os.tmpdir(), 'sv-assets-'));
+  const v = createDraftVisual({ sites: VISUAL_DRAFTS, readDocument: docs.read, assetsDir: assets });
+  assert.equal(v.configFor(DRAFT).site, 'nebo');
+  assert.equal(v.configFor({ id: DRAFT.id, company_code: 'alvi' }), null, 'чужая компания не получает редактор');
+  assert.equal(v.configFor({ id: 'site-0000', company_code: 'nebo' }), null);
+  const get = (p, draft = DRAFT, method = 'GET') => { const r = fakeResponse(); const handled = v.handle(draft, p, { method }, r); return { handled, r }; };
+  assert.equal(get('/api/site').handled, false, 'документа нет — обычная раздача файлов');
+  docs.write('nebo/site', { version: 1, sections: [] });
+  const site = get('/api/site');
+  assert.equal(site.handled, true); assert.equal(site.r.status, 200); assert.deepEqual(JSON.parse(site.r.body), { version: 1, sections: [] });
+  assert.equal(get('/api/site', { id: 'other', company_code: 'nebo' }).handled, false);
+  assert.equal(get('/api/site', DRAFT, 'POST').handled, false, 'запись мимо модуля — её отклонит прежний обработчик');
+  fs.mkdirSync(path.join(assets, 'nebo')); fs.writeFileSync(path.join(assets, 'nebo', 'a1-photo.jpg'), 'jpg');
+  fs.writeFileSync(path.join(assets, 'secret.jpg'), 'x');
+  assert.equal(get('/api/assets/a1-photo.jpg').r.status, 200);
+  assert.equal(get('/api/assets/a1-photo.jpg').r.headers['Content-Type'], 'image/jpeg');
+  assert.equal(get('/api/assets/../secret.jpg').r.status, 404);
+  assert.equal(get('/api/assets/nope.jpg').r.status, 404);
+  assert.equal(get('/api/assets/a.svg').r.status, 404);
+  const script = get('/_synapse/site-edit.js');
+  assert.equal(script.r.status, 200); assert.match(String(script.r.body), /SynapseSiteEdit/);
+  assert.equal(get('/index.html').handled, false);
+  const html = v.transformHtml(DRAFT, Buffer.from('<html><body><p>x</p></body></html>')).toString();
+  assert.equal(html, `<html><body><p>x</p>${TAG}\n</body></html>`);
+  assert.equal(v.transformHtml(DRAFT, Buffer.from(html)), null, 'второй раз не вставляется');
+  assert.equal(v.transformHtml({ id: 'x', company_code: 'nebo' }, Buffer.from(html)), null);
+  const site2 = { id: DRAFT.id, company: { id: 'nebo' }, workspace: {}, editorUrls: { site: '/site-files.html?site=' + DRAFT.id, price: null } };
+  assert.deepEqual(v.enrich(site2).editorUrls, { site: '/site-editor.html?site=nebo', files: '/site-files.html?site=' + DRAFT.id, price: null });
+  assert.equal(v.enrich({ ...site2, company: { id: 'alvi' } }).editorUrls.site, site2.editorUrls.site);
+});
+
+/* ---------- браузер: страница черновика и редактор кабинета ---------- */
+function listen(server, port) { return new Promise((resolve) => server.listen(port, '127.0.0.1', () => resolve(server.address().port))); }
+function startDraft(docs) {
+  const v = createDraftVisual({ sites: VISUAL_DRAFTS, readDocument: docs.read, assetsDir: fs.mkdtempSync(path.join(os.tmpdir(), 'sv-a-')) });
+  return http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    if (v.handle(DRAFT, url.pathname, req, res)) return;
+    if (url.pathname === '/api/site') { res.writeHead(404); return res.end('{}'); }
+    const file = path.join(FIXTURE, url.pathname === '/' ? 'index.html' : url.pathname);
+    if (!file.startsWith(FIXTURE) || !fs.existsSync(file)) { res.writeHead(404); return res.end(); }
+    let body = fs.readFileSync(file);
+    if (file.endsWith('.html')) body = v.transformHtml(DRAFT, body) || body;
+    res.writeHead(200, { 'Content-Type': file.endsWith('.html') ? 'text/html; charset=utf-8' : 'application/octet-stream' });
+    res.end(body);
+  });
+}
+function startCabinet(docs, saves) {
+  return http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const json = (s, v) => { res.writeHead(s, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(v)); };
+    if (url.pathname === '/content/whoami') return json(200, { author: 'Влад', csrfToken: 'csrf-1' });
+    if (url.pathname === '/content/nebo/site' && req.method === 'GET') { const row = docs.read('nebo/site'); return row ? json(200, JSON.parse(row.body)) : json(404, { error: 'Документ nebo/site не найден' }); }
+    if (url.pathname === '/content/nebo/site' && req.method === 'PUT') {
+      let raw = ''; for await (const c of req) raw += c;
+      if (req.headers['x-csrf-token'] !== 'csrf-1') return json(403, { error: 'CSRF' });
+      const doc = JSON.parse(raw); saves.push(doc);
+      const version = docs.write('nebo/site', doc);
+      const stored = JSON.parse(docs.read('nebo/site').body); stored.version = version; stored.updatedAt = new Date().toISOString();
+      docs.write('nebo/site', stored); // как сервер: version/updatedAt внутри документа
+      return json(200, { ok: true, version, updatedAt: stored.updatedAt });
+    }
+    const file = path.join(ROOT, 'sites/synapse', url.pathname);
+    if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }); res.end(fs.readFileSync(file));
+  });
+}
+
+let playwright = null;
+try { playwright = require('playwright'); } catch (e) { /* браузерные проверки пропускаются */ }
+
+test('страница: находит тексты, применяет правки только к своему исходному тексту', { skip: !playwright }, async () => {
+  const docs = memoryDocs(); const draft = startDraft(docs); const port = await listen(draft, 0);
+  const browser = await playwright.chromium.launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.waitForFunction(() => window.SynapseSiteEdit && window.SynapseSiteEdit.sections.length);
+    const secs = await page.evaluate(() => window.SynapseSiteEdit.sections);
+    const ids = secs.map((s) => s.id);
+    assert.deepEqual(ids, ['header', 's1', 's2', 'uslugi', 'footer']);
+    const s1 = secs.find((s) => s.id === 's1').fields;
+    const h1 = s1.find((f) => f.key === 's1.h1-1');
+    assert.equal(h1.orig, 'Консультация врача-стоматолога — <em>бесплатно</em>');
+    assert.ok(s1.find((f) => f.kind === 'image' && f.origSrc === '/tour-media/g1.jpg'));
+    const btn = s1.find((f) => f.kind === 'button');
+    assert.equal(btn.href, '#uslugi');
+    assert.ok(secs.find((s) => s.id === 's2').fields.some((f) => f.value === '★ 5,0'));
+    // Документ с правкой заголовка, устаревшей правкой абзаца и новой ссылкой кнопки
+    const doc = { version: 3, sections: [{ id: 's1', title: 's1', fields: [
+      { ...h1, value: 'Первичный осмотр — <em>бесплатно</em>' },
+      { key: 's1.p-1', orig: 'Другой старый текст', value: 'Не должен попасть на страницу' },
+      { ...btn, value: 'Все цены', href: '#voprosy' },
+    ] }] };
+    docs.write('nebo/site', doc);
+    await page.goto(`http://127.0.0.1:${port}/`);
+    await page.waitForFunction(() => document.querySelector('#h1x').textContent.startsWith('Первичный'));
+    assert.equal(await page.$eval('#h1x em', (e) => e.className), 'fbig', 'класс исходного выделения сохранён');
+    assert.equal(await page.$eval('#h1p', (e) => e.textContent), 'Уютные клиники.');
+    assert.equal(await page.$eval('a.btn.gh', (e) => e.getAttribute('href')), '#voprosy');
+    assert.equal(await page.$eval('a.btn.gh', (e) => e.textContent), 'Все цены');
+    // Объявление с ?t= меняет заголовок само — правка из кабинета его не перебивает
+    await page.goto(`http://127.0.0.1:${port}/?t=implant`);
+    await page.waitForTimeout(300);
+    assert.equal(await page.$eval('#h1x', (e) => e.textContent), 'Имплантация зубов');
+  } finally { await browser.close(); draft.close(); }
+});
+
+test('редактор кабинета: Небо открывается, правка на месте сохраняется и видна на черновике', { skip: !playwright }, async () => {
+  const docs = memoryDocs(); const saves = [];
+  const draft = startDraft(docs); const draftPort = await listen(draft, 0);
+  const cabinet = startCabinet(docs, saves); await listen(cabinet, 8125);
+  const browser = await playwright.chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+    await page.goto(`http://localhost:8125/site-editor.html?site=nebo&url=http://127.0.0.1:${draftPort}`);
+    await page.waitForFunction(() => document.querySelector('#ed-status') && /Тексты страницы загружены|Готово/.test(document.querySelector('#ed-status').textContent));
+    assert.match(await page.title(), /Небо/);
+    assert.equal(await page.$eval('.ed-bar a', (a) => a.textContent), 'Файлы сайта');
+    const frame = page.frameLocator('#ed-frame');
+    await frame.locator('#h1p').dblclick();
+    await frame.locator('#h1p').press('End');
+    await frame.locator('#h1p').type(' Индивидуальный подход.');
+    await frame.locator('#h1p').press('Escape');
+    assert.equal(await frame.locator('#h1p').getAttribute('contenteditable'), null, 'Esc выходит из правки');
+    // Колесо внутри рамки не уходит в экскурсию сайта
+    await frame.locator('#h1p').hover(); await page.mouse.wheel(0, 200);
+    assert.equal(await (await (await page.$('#ed-frame')).contentFrame()).evaluate(() => window.wheels), 0);
+    // Кнопка «Записаться» в редакторе не открывает окно записи
+    await frame.locator('header [data-book]').click();
+    assert.equal(await (await (await page.$('#ed-frame')).contentFrame()).evaluate(() => document.body.dataset.sheet || ''), '');
+    await page.click('#ed-save');
+    await page.waitForFunction(() => /Сохранено/.test(document.querySelector('#ed-status').textContent));
+    assert.equal(saves.length, 1);
+    const saved = saves[0].sections.find((s) => s.id === 's1').fields.find((f) => f.key === 's1.p-1');
+    assert.equal(saved.value, 'Уютные клиники. Индивидуальный подход.');
+    assert.equal(saved.orig, 'Уютные клиники.');
+    // Правка в поле справа после правки на месте тоже доходит до страницы в рамке
+    await page.fill('textarea[data-field="s1.p-1"]', 'Уютные клиники. Индивидуальный подход!');
+    await frame.locator('#h1p').click();
+    const inFrame = await (await page.$('#ed-frame')).contentFrame();
+    await inFrame.waitForFunction(() => document.querySelector('#h1p').textContent.endsWith('!'));
+    await page.fill('textarea[data-field="s1.p-1"]', 'Уютные клиники. Индивидуальный подход.');
+    await inFrame.waitForFunction(() => document.querySelector('#h1p').textContent.endsWith('.'));
+    const site = await browser.newPage();
+    await site.goto(`http://127.0.0.1:${draftPort}/`);
+    await site.waitForFunction(() => document.querySelector('#h1p').textContent.includes('Индивидуальный'));
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); draft.close(); cabinet.close(); }
+});
