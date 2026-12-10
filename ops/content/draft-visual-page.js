@@ -82,7 +82,8 @@
     return m ? m[2] : '';
   }
   function bgId(url) {
-    if (!/^data:/i.test(url)) return url;
+    // Адрес своего сайта храним без хоста: на черновике и боевом домене отпечаток одинаковый.
+    if (!/^data:/i.test(url)) { try { const u = new URL(url, location.href); return u.origin === location.origin ? u.pathname + u.search : url; } catch (e) { return url; } }
     let h = 2166136261; for (let i = 0; i < url.length; i++) { h ^= url.charCodeAt(i); h = Math.imul(h, 16777619); }
     return 'bg-data:' + url.length + ':' + (h >>> 0).toString(16);
   }
@@ -190,8 +191,11 @@
           // Фон: сначала вернуть исходный style блока, потом подменить только картинку; «скрыть» убирает фон, не текст.
           applyStyle(entry, f.style, false);
           const own = safeSrc(f.src);
-          if (f.hidden) el.style.backgroundImage = 'none';
-          else if (own) el.style.backgroundImage = `url("${own}")`;
+          // Меняем только слой с картинкой: градиенты-подложки поверх фото остаются.
+          const layers = getComputedStyle(el).backgroundImage || '';
+          const swap = (to) => { const next = layers.replace(/url\((['"]?)(.*?)\1\)/, to); if (next !== layers) el.style.backgroundImage = next; };
+          if (f.hidden) swap('none');
+          else if (own) swap(`url("${own}")`);
           continue;
         }
         setImage(el, wanted);
