@@ -20,6 +20,27 @@ const validPath = value => typeof value === 'string' && value.length > 0 && valu
   value.split('/').every(part => part && !part.startsWith('.') && /^[\w .@()\u0400-\u04ff-]+$/.test(part)) &&
   Boolean(TYPES[path.extname(value).toLowerCase()]);
 const same = (a,b) => JSON.stringify(a) === JSON.stringify(b);
+// KEEP-UNTRACKED-MEDIA-20261210: файлы базовой версии вне манифеста (медиа, выложенные выпусками) переходят в новую версию.
+// Только обычные файлы с допустимым путём; ссылки, скрытые папки и уже записанные файлы пропускаются.
+const carryUntracked = (source,target,manifest) => {
+  if(!fs.existsSync(source))return 0;
+  let carried=0;
+  const walk = (dir,prefix) => {
+    for(const entry of fs.readdirSync(dir,{withFileTypes:true})) {
+      if(entry.name.startsWith('.'))continue;
+      const relative=prefix+entry.name;
+      if(entry.isDirectory()){walk(path.join(dir,entry.name),relative+'/');continue;}
+      if(!entry.isFile()||Object.prototype.hasOwnProperty.call(manifest,relative)||!validPath(relative))continue;
+      const from=path.join(dir,entry.name),to=path.join(target,relative);
+      if(fs.existsSync(to))continue;
+      fs.mkdirSync(path.dirname(to),{recursive:true,mode:0o700});
+      try{fs.linkSync(from,to);}catch{fs.copyFileSync(from,to,fs.constants.COPYFILE_EXCL);}
+      carried++;
+    }
+  };
+  walk(fs.realpathSync(source),'');
+  return carried;
+};
 
 function createWorkspaceStore({db,root,sources={},companies,audit,snapshotExtras,maxBytes=512*1024*1024,maxFiles=4096}) {
   root = path.resolve(root);
@@ -255,6 +276,7 @@ function createWorkspaceStore({db,root,sources={},companies,audit,snapshotExtras
             fs.writeFileSync(target,bytes,{mode:0o600,flag:'wx'});
           }
         }
+        carryUntracked(revisionDir(row,baseRevision),staging,ordered); // KEEP-UNTRACKED-MEDIA-20261210
         const target=revisionDir(row,revision);
         if(!fs.existsSync(target))fs.renameSync(staging,target);
         db.exec('BEGIN IMMEDIATE');
