@@ -829,7 +829,7 @@
     const parts = [];
     if (f.kind === 'button') parts.push(`<label class="ed-field__label" style="display:block;margin-top:.5rem">Ссылка<input class="ed-select" data-x-href="${esc(f.key)}" value="${esc(f.href || '')}" placeholder="https://…, tel:…, #раздел"></label>`);
     if (f.kind === 'image') {
-      const src = f.src || f.origSrc || '';
+      const src = f.src || (/^bg-data:/.test(f.origSrc || '') ? '' : f.origSrc) || '';
       parts.push(`<div class="ed-lay__img"><span class="ed-bg__preview" style="background-image:url('${esc(imgUrl(src))}')"></span>
         <label class="ed-btn ed-btn--small">Заменить картинку<input type="file" accept="image/jpeg,image/png,image/webp" data-x-upload="${esc(f.key)}" hidden></label>
         ${f.src ? `<button class="ed-btn ed-btn--small ed-btn--ghost" type="button" data-auto-revert="${esc(f.key)}">Вернуть исходную</button>` : ''}</div>

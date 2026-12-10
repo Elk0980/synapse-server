@@ -107,8 +107,14 @@ test('страница: находит тексты, применяет прав
     await page.waitForFunction(() => window.SynapseSiteEdit && window.SynapseSiteEdit.sections.length);
     const secs = await page.evaluate(() => window.SynapseSiteEdit.sections);
     const ids = secs.map((s) => s.id);
-    assert.deepEqual(ids, ['header', 'land', 's1', 's2', 'uslugi', 'footer']);
+    assert.deepEqual(ids, ['header', 'land', 's1', 'promo', 's2', 'uslugi', 'footer']);
     const s1 = secs.find((s) => s.id === 's1').fields;
+    // Фото первого экрана задано фоном в CSS — это поле «Фоновая картинка» с коротким отпечатком вместо data:
+    const bg = secs.find((s) => s.id === 'land').fields.find((f) => f.key === 'land.bg-1');
+    assert.equal(bg.kind, 'image'); assert.equal(bg.bg, true); assert.match(bg.origSrc, /^bg-data:\d+:[0-9a-f]+$/);
+    // Фон со своего сайта хранится без хоста; градиент поверх фото при замене остаётся
+    const promo = secs.find((s) => s.id === 'promo').fields.find((f) => f.bg);
+    assert.equal(promo.origSrc, '/tour-media/g1.jpg');
     const h1 = s1.find((f) => f.key === 's1.h1-1');
     assert.equal(h1.orig, 'Консультация врача-стоматолога — <em>бесплатно</em>');
     assert.ok(s1.find((f) => f.kind === 'image' && f.origSrc === '/tour-media/g1.jpg'));
@@ -120,11 +126,15 @@ test('страница: находит тексты, применяет прав
       { ...h1, value: 'Первичный осмотр — <em>бесплатно</em>' },
       { key: 's1.p-1', orig: 'Другой старый текст', value: 'Не должен попасть на страницу' },
       { ...btn, value: 'Все цены', href: '#voprosy' },
-    ] }] };
+    ] }, { id: 'land', title: 'land', fields: [{ ...bg, src: '/api/assets/a1-photo.jpg' }] }, { id: 'promo', title: 'promo', fields: [{ ...promo, src: '/api/assets/a1-photo.jpg' }] }] };
     docs.write('nebo/site', doc);
     await page.goto(`http://127.0.0.1:${port}/`);
     await page.waitForFunction(() => document.querySelector('#h1x').textContent.startsWith('Первичный'));
     assert.equal(await page.$eval('#h1x em', (e) => e.className), 'fbig', 'класс исходного выделения сохранён');
+    assert.match(await page.$eval('#land .ph', (e) => e.style.backgroundImage), /\/api\/assets\/a1-photo\.jpg/, 'фон первого экрана заменён');
+    assert.equal(await page.$eval('#land .ln-h', (e) => e.textContent), 'Первый экран', 'текст поверх фона не тронут');
+    const promoBg = await page.$eval('#promo', (e) => e.style.backgroundImage);
+    assert.match(promoBg, /^linear-gradient\(.*\), url\("\/api\/assets\/a1-photo\.jpg"\)$/, 'подложка-градиент сохранена: ' + promoBg);
     assert.equal(await page.$eval('#h1p', (e) => e.textContent), 'Уютные клиники.');
     assert.equal(await page.$eval('a.btn.gh', (e) => e.getAttribute('href')), '#voprosy');
     assert.equal(await page.$eval('a.btn.gh', (e) => e.textContent), 'Все цены');
