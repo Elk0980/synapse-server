@@ -147,7 +147,7 @@ test('статические страницы: ни в одной карточк
     for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) { if (!['assets', 'data'].includes(entry.name)) walk(full); }
-      else if (entry.name.endsWith('.html')) pages.push(full);
+      else if (entry.name.endsWith('.html') && !require('./service-files.cjs').isServiceFile(entry.name)) pages.push(full);
     }
   }(__dirname));
   assert.equal(pages.length, 24);

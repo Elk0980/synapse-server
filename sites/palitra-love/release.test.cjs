@@ -24,9 +24,8 @@ function files(dir = ROOT, out = []) {
 }
 const rel = (file) => path.relative(ROOT, file).replace(/\\/g, '/');
 const publicFiles = files();
-// Файлы подтверждения прав Яндекс Вебмастера (yandex_<код>.html) — служебные, не страницы сайта.
-const isVerification = (file) => /^yandex_[0-9a-f]+\.html$/.test(path.basename(file));
-const pages = publicFiles.filter((file) => file.endsWith('.html') && !isVerification(file));
+const { isServiceFile } = require('./service-files.cjs');
+const pages = publicFiles.filter((file) => file.endsWith('.html') && !isServiceFile(file));
 
 /* Блок сайта из Caddyfile с учётом вложенных фигурных скобок. */
 function caddyBlock(source, address) {

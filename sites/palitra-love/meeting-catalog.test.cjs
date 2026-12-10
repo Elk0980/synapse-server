@@ -183,7 +183,7 @@ test('реальные формы: условный ник, сохранение
 });
 
 test('все страницы имеют новую полную корзину без почты; неопределённые часы и тарифы не обещаются', () => {
-  const pages = dir => fs.readdirSync(dir, {withFileTypes: true}).flatMap(entry => entry.isDirectory() ? pages(path.join(dir, entry.name)) : entry.name.endsWith('.html') ? [path.join(dir, entry.name)] : []);
+  const pages = dir => fs.readdirSync(dir, {withFileTypes: true}).flatMap(entry => entry.isDirectory() ? pages(path.join(dir, entry.name)) : entry.name.endsWith('.html') && !require('./service-files.cjs').isServiceFile(entry.name) ? [path.join(dir, entry.name)] : []);
   for (const file of pages(__dirname)) {
     const dom = new JSDOM(fs.readFileSync(file, 'utf8')), d = dom.window.document, cart = d.querySelector('[data-order-form="cart"]');
     for (const field of ['name', 'contactChannel', 'contact', 'telegramUsername', 'deliveryAddress', 'deliveryDate', 'deliveryInterval', 'comment', 'consent']) assert.ok(cart.elements[field], file + ':' + field);
