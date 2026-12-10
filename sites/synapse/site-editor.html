@@ -866,7 +866,7 @@
   }
   function backgroundHtml(sec) {
     const bg = sec.background;
-    if (!bg) return '<p class="ed-status">У этого блока фон не меняется.</p>';
+    if (!bg) return siteConfig.autoFields ? '' : '<p class="ed-status">У этого блока фон не меняется.</p>'; // у автополей картинки и фоны — отдельные поля
     const current = bg.image || bg.default;
     const isCustom = !!bg.image;
     const preview = current ? `<div class="ed-bg__preview" style="background-image:url('${esc(imgUrl(current))}')"></div>` : `<div class="ed-bg__preview ed-bg__preview--empty">без картинки — видна вода</div>`;
