@@ -1,26 +1,31 @@
 """Read-only PR admission; never imports or executes PR contents.
 
-Решение Влада 05.11.2026 19:14: метка «сайты: инфраструктура» нужна только для чистовых
-сайтов — папок, которые Caddy отдаёт на купленных доменах без «synapse» в имени, — и для
-самой защиты (правила, Caddy, Compose, workflows, выкладка). Сайты на доменах с «synapse»,
-ЛК, чаты и инструменты проходят без метки, с обычными проверками CI.
+Решение Влада 10.12.2026: слияние идёт без его ручной метки. Чистовые сайты — папки, которые
+Caddy отдаёт на купленных доменах без «synapse» в имени, — и сама защита (правила, Caddy,
+Compose, workflows, выкладка) теперь допускаются автоматически, только когда ВСЕ остальные
+проверки CI на этом же коммите завершились зелёными. Красная или незавершённая проверка —
+закрытый отказ. Метки больше ни на что не влияют. Остальные файлы проходят сразу, как раньше.
 Список чистовых папок выводится из caddy/Caddyfile и docker-compose.yml базовой ветки.
+(Прежнее правило 05.11.2026 19:14 требовало метку «сайты: инфраструктура» от владельца.)
 """
 import argparse
 import json
 import os
 import posixpath
 import re
+import time
 import urllib.request
 from pathlib import PurePosixPath, Path
 
-INFRA = 'сайты: инфраструктура'
 STATUS_CONTEXT = 'production-sites/path-approval'
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CADDYFILE = 'caddy/Caddyfile'
 COMPOSE = 'docker-compose.yml'
 # Домен с этой подстрокой — служебный адрес Synapse, а не купленный домен клиента.
 WORKSHOP_DOMAIN_MARK = 'synapse'
+# Собственная проверка допуска (job этого workflow) в ожидании CI не учитывается.
+SELF_CHECKS = {'site-path-approval'}
+GREEN = {'success', 'skipped', 'neutral'}
 # Сама защита и путь выкладки на боевой сервер: правка меняет правила или обходит их.
 PROTECTION_PREFIXES = ('.github/', 'caddy/', 'tools/protect-prod-sites/',
                        'ops/release/', 'ops/autosync/', 'ops/synapse-sync')
@@ -229,7 +234,7 @@ def under(path, folder):
 # --- Допуск PR ------------------------------------------------------------------------------
 
 def protected_paths(paths, layout=None):
-    """{path: reason} for every path that needs the owner's label (fail closed)."""
+    """{path: reason} for every path that needs fully green CI (fail closed)."""
     for path in paths:
         p = PurePosixPath(path) if path else None
         if not path or p.is_absolute() or '..' in p.parts or '\\' in path:
@@ -253,8 +258,8 @@ def protected_paths(paths, layout=None):
     return found
 
 
-def required_labels(paths, layout=None):
-    return {INFRA} if protected_paths(paths, layout) else set()
+def needs_green_ci(paths, layout=None):
+    return bool(protected_paths(paths, layout))
 
 
 def evaluate(pr, files, expected_sha, layout=None):
@@ -276,14 +281,28 @@ def evaluate(pr, files, expected_sha, layout=None):
                 raise ValueError('Неизвестен исходный путь переименования')
             paths.add(f['previous_filename'])
     found = protected_paths(paths, layout)
-    required = {INFRA} if found else set()
-    actual = {label['name'] for label in pr.get('labels', [])}
-    missing = required - actual
-    if missing:
-        sample = '; '.join(path + ' — ' + reason for path, reason in list(found.items())[:5])
-        raise ValueError('Отсутствуют метки: ' + ', '.join(sorted(missing)) + '. Файлы: ' + sample)
-    return {'head': expected_sha, 'requiredLabels': sorted(required), 'files': count,
-            'protectedFiles': len(found)}
+    return {'head': expected_sha, 'needsGreenCi': bool(found), 'files': count,
+            'protectedFiles': len(found),
+            'sample': ['%s — %s' % item for item in list(found.items())[:5]]}
+
+
+def wait_for_ci(repo, sha, timeout=1080, settle=90, interval=20, sleep=time.sleep, clock=time.monotonic):
+    """Wait until every other check run on the exact head is completed and green (fail closed)."""
+    start = clock()
+    while True:
+        data = fetch_json(repo, '/commits/' + sha + '/check-runs?per_page=100')
+        runs = [run for run in data.get('check_runs', []) if run.get('name') not in SELF_CHECKS]
+        failed = sorted({run.get('name', '?') for run in runs
+                         if run.get('status') == 'completed' and run.get('conclusion') not in GREEN})
+        if failed:
+            raise ValueError('CI красный: ' + ', '.join(failed))
+        pending = [run for run in runs if run.get('status') != 'completed']
+        elapsed = clock() - start
+        if runs and not pending and elapsed >= settle:
+            return sorted({run.get('name', '?') for run in runs})
+        if elapsed >= timeout:
+            raise ValueError('CI не завершился вовремя или не запускался; закрытый отказ')
+        sleep(interval)
 
 
 def fetch_json(repo, endpoint):
@@ -305,23 +324,25 @@ def check_remote(repo, number, expected_sha):
     files = []
     for page in range(1, (pr['changed_files'] + 99) // 100 + 1):
         files.extend(fetch_json(repo, endpoint + '/files?per_page=100&page=' + str(page)))
-    # Detect changes while paging (including labels removed during the check).
+    # Detect changes while paging; labels no longer affect admission.
     latest = fetch_json(repo, endpoint)
     def admission_state(value):
         # Repository metadata also changes on unrelated branch pushes.
         return (value.get('head', {}).get('sha'), value.get('base', {}).get('sha'),
-                value.get('changed_files'), value.get('state'),
-                sorted(label['name'] for label in value.get('labels', [])))
+                value.get('changed_files'), value.get('state'))
     if admission_state(latest) != admission_state(pr):
         raise ValueError('PR изменился во время проверки; повторите CI')
-    return evaluate(latest, files, expected_sha)
+    result = evaluate(latest, files, expected_sha)
+    if result['needsGreenCi']:
+        result['greenChecks'] = wait_for_ci(repo, expected_sha)
+    return result
 
 
 def publish_status(repo, sha, state):
     if not re.fullmatch(r'[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+', repo) or not re.fullmatch(r'[0-9a-f]{40}', sha):
         raise ValueError('Некорректная цель статуса')
     payload = json.dumps({'state': state, 'context': STATUS_CONTEXT,
-                          'description': 'Проверка путей и меток клиентских сайтов: ' + state}).encode()
+                          'description': 'Чистовые сайты и защита: допуск по зелёному CI: ' + state}).encode()
     request = urllib.request.Request(
         'https://api.github.com/repos/' + repo + '/statuses/' + sha,
         data=payload, method='POST',
@@ -338,7 +359,7 @@ def print_domains():
     for row in layout['domains']:
         print('| %s | %s | %s |' % (row['domain'], ', '.join(row['dirs']) or '— (без папки)',
                                     'да' if row['clean'] else 'нет'))
-    print('\nЧистовые папки (метка нужна): ' + ', '.join(sorted(layout['clean'])))
+    print('\nЧистовые папки (нужен полностью зелёный CI): ' + ', '.join(sorted(layout['clean'])))
 
 
 def main():

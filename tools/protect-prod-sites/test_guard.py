@@ -35,12 +35,13 @@ class AdmissionTests(unittest.TestCase):
         return guard.evaluate(pr, files, 'a' * 40, layout)
 
     def assert_needs_label(self, paths, layout=LAYOUT):
-        with self.assertRaises(ValueError) as error:
-            self.check(paths, layout=layout)
-        self.assertIn(guard.INFRA, str(error.exception))
-        self.assertEqual(self.check(paths, [guard.INFRA], layout=layout)['requiredLabels'], [guard.INFRA])
+        # Решение Влада 10.12: вместо его метки — полностью зелёный CI; метки ни на что не влияют.
+        for labels in ((), ('сайты: инфраструктура',)):
+            result = self.check(paths, labels, layout=layout)
+            self.assertTrue(result['needsGreenCi'], paths)
+            self.assertGreater(result['protectedFiles'], 0)
 
-    # --- Решение Влада 05.11 19:14: четыре обязательных сценария ---
+    # --- Четыре обязательных сценария (05.11), допуск по зелёному CI (10.12) ---
 
     def test_clean_site_without_label_fails(self):
         for path in ('sites/avokado3/index.html', 'sites/alvi/prices.html',
@@ -60,7 +61,7 @@ class AdmissionTests(unittest.TestCase):
                      'ops/tasks-mcp/server.js', 'specs/100-x/spec.md', 'docs/production-sites/PLAN.md',
                      'tools/spec-kit/gate.py', 'README.md'):
             with self.subTest(path=path):
-                self.assertEqual(self.check([path])['requiredLabels'], [])
+                self.assertFalse(self.check([path])['needsGreenCi'])
 
     def test_protection_itself_without_label_fails(self):
         for path in ('tools/protect-prod-sites/guard.py', 'tools/protect-prod-sites/test_guard.py',
@@ -111,7 +112,7 @@ class AdmissionTests(unittest.TestCase):
         found = layout(caddy)
         self.assertEqual(found['clean'], {'sites/nebo'})
         self.assert_needs_label(['sites/nebo/index.html'], layout=found)
-        self.assertEqual(self.check(['sites/other/x'], [guard.INFRA], layout=found)['requiredLabels'], [guard.INFRA])
+        self.assertTrue(self.check(['sites/other/x'], layout=found)['needsGreenCi'])
 
     def test_snippets_quotes_and_placeholders(self):
         caddy = ('{\n  email a@b\n}\n(site) {\n  root * /srv/sites/shop\n  file_server\n}\n'
@@ -147,12 +148,12 @@ class AdmissionTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assert_needs_label([path], layout=error)
         with patch.object(guard, 'load_layout', side_effect=OSError('missing')):
-            self.assertEqual(guard.required_labels(['docs/a.md']), {guard.INFRA})
+            self.assertTrue(guard.needs_green_ci(['docs/a.md']))
 
     def test_workshop_mount_of_other_service_is_ignored(self):
         found = layout('a.synapsebusiness.ru {\n  root * /srv/sites/a\n}\n')
         self.assertNotIn('other', found['trees'])
-        self.assertEqual(self.check(['other/x.js'], layout=found)['requiredLabels'], [])
+        self.assertFalse(self.check(['other/x.js'], layout=found)['needsGreenCi'])
 
     def test_domain_rule(self):
         for address in ('avokado38.ru', 'https://palitra-love.ru', 'client.ru:443', '{$DOMAIN}', ':80'):
@@ -167,27 +168,24 @@ class AdmissionTests(unittest.TestCase):
         self.check(['ops/crm/server.js', 'sites/avokado/a'])
         self.assert_needs_label(['ops/crm/server.js', 'sites/alvi/index.html'])
 
-    def test_exact_label_only(self):
-        for labels in ([], ['сайт alvi'], ['Сайты: инфраструктура'], [guard.INFRA + ' ']):
-            with self.subTest(labels=labels), self.assertRaises(ValueError):
-                self.check(['sites/alvi/index.html'], labels)
+    def test_labels_do_not_change_admission(self):
+        for labels in ([], ['сайт alvi'], ['сайты: инфраструктура'], ['любая']):
+            with self.subTest(labels=labels):
+                self.assertTrue(self.check(['sites/alvi/index.html'], labels)['needsGreenCi'])
+                self.assertFalse(self.check(['ops/crm/server.js'], labels)['needsGreenCi'])
 
     def test_rename_out_of_clean_site(self):
         pr = {'state': 'open', 'head': {'sha': 'a'}, 'changed_files': 1, 'labels': []}
         files = [{'filename': 'sites/avokado/a', 'status': 'renamed', 'previous_filename': 'sites/alvi/a'}]
-        with self.assertRaises(ValueError):
-            guard.evaluate(pr, files, 'a', LAYOUT)
+        self.assertTrue(guard.evaluate(pr, files, 'a', LAYOUT)['needsGreenCi'])
         files[0]['previous_filename'] = None
         with self.assertRaises(ValueError):
             guard.evaluate(pr, files, 'a', LAYOUT)
-        pr['labels'] = [{'name': guard.INFRA}]
-        files[0]['previous_filename'] = 'sites/alvi/a'
-        guard.evaluate(pr, files, 'a', LAYOUT)
 
     def test_deleted_file(self):
         pr = {'state': 'open', 'head': {'sha': 'a'}, 'changed_files': 1, 'labels': []}
-        with self.assertRaises(ValueError):
-            guard.evaluate(pr, [{'filename': 'sites/alvi/index.html', 'status': 'removed'}], 'a', LAYOUT)
+        self.assertTrue(guard.evaluate(pr, [{'filename': 'sites/alvi/index.html', 'status': 'removed'}],
+                                       'a', LAYOUT)['needsGreenCi'])
 
     def test_bootstrap_workflow_rechecks_label_events(self):
         workflow = (ROOT / '.github/workflows/protect-prod-sites-tests.yml').read_text(encoding='utf-8')
@@ -207,18 +205,25 @@ class AdmissionTests(unittest.TestCase):
     def test_bad_paths(self):
         for path in ('../sites/alvi/a', '/sites/alvi/a', 'sites\\alvi\\a', ''):
             with self.subTest(path=path), self.assertRaises(ValueError):
-                guard.required_labels([path], LAYOUT)
+                guard.needs_green_ci([path], LAYOUT)
 
     def test_api_pagination_and_race(self):
-        pr = {'state': 'open', 'head': {'sha': 'a'}, 'changed_files': 101,
-              'labels': [{'name': guard.INFRA}], 'updated_at': '1'}
+        pr = {'state': 'open', 'head': {'sha': 'a'}, 'changed_files': 101, 'labels': [], 'updated_at': '1'}
         files = [{'filename': 'sites/alvi/' + str(i), 'status': 'modified'} for i in range(101)]
-        with patch.object(guard, 'fetch_json', side_effect=[pr, files[:100], files[100:], pr]) as api:
-            guard.check_remote('owner/repo', 1, 'a')
+        with patch.object(guard, 'fetch_json', side_effect=[pr, files[:100], files[100:], pr]) as api, \
+                patch.object(guard, 'wait_for_ci', return_value=['checks']) as ci:
+            self.assertEqual(guard.check_remote('owner/repo', 1, 'a')['greenChecks'], ['checks'])
             self.assertEqual(api.call_count, 4)
-        with patch.object(guard, 'fetch_json', side_effect=[pr, files[:100], files[100:], {**pr, 'labels': []}]):
+            ci.assert_called_once_with('owner/repo', 'a')
+        with patch.object(guard, 'fetch_json', side_effect=[pr, files[:100], files[100:], {**pr, 'head': {'sha': 'b'}}]):
             with self.assertRaises(ValueError):
                 guard.check_remote('owner/repo', 1, 'a')
+        # Ordinary files are admitted without waiting for CI.
+        plain = [{'filename': 'ops/crm/server.js', 'status': 'modified'}]
+        with patch.object(guard, 'fetch_json', side_effect=[{**pr, 'changed_files': 1}, plain, {**pr, 'changed_files': 1}]), \
+                patch.object(guard, 'wait_for_ci') as ci:
+            guard.check_remote('owner/repo', 1, 'a')
+            ci.assert_not_called()
 
     def test_status_targets_exact_head(self):
         event = {'pull_request': {'number': 1, 'head': {'sha': 'a' * 40}}}
@@ -248,6 +253,47 @@ class AdmissionTests(unittest.TestCase):
         with patch.object(guard, 'fetch_json', side_effect=[pr, files, latest]):
             with self.assertRaises(ValueError):
                 guard.check_remote('owner/repo', 1, 'a')
+
+    # --- Ожидание зелёного CI для чистовых сайтов и защиты (10.12) ---
+
+    def run_ci(self, snapshots, timeout=300, settle=60):
+        clock = {'t': 0}
+        def sleep(seconds):
+            clock['t'] += seconds
+        responses = iter(snapshots)
+        last = {'v': None}
+        def fetch(repo, endpoint):
+            self.assertEqual(endpoint, '/commits/' + 'a' * 40 + '/check-runs?per_page=100')
+            last['v'] = next(responses, last['v'])
+            return {'check_runs': last['v']}
+        with patch.object(guard, 'fetch_json', side_effect=fetch):
+            return guard.wait_for_ci('owner/repo', 'a' * 40, timeout=timeout, settle=settle,
+                                     interval=20, sleep=sleep, clock=lambda: clock['t'])
+
+    def test_ci_all_green_after_settle(self):
+        done = lambda name, c='success': {'name': name, 'status': 'completed', 'conclusion': c}
+        running = {'name': 'checks', 'status': 'in_progress', 'conclusion': None}
+        own = {'name': 'site-path-approval', 'status': 'in_progress', 'conclusion': None}
+        result = self.run_ci([[own], [own, running, done('guard-tests')],
+                              [own, done('checks'), done('guard-tests'), done('spec', 'skipped')]])
+        self.assertEqual(result, ['checks', 'guard-tests', 'spec'])
+
+    def test_ci_red_fails_immediately(self):
+        for conclusion in ('failure', 'cancelled', 'timed_out', 'action_required', None):
+            with self.subTest(conclusion=conclusion), self.assertRaises(ValueError) as error:
+                self.run_ci([[{'name': 'checks', 'status': 'completed', 'conclusion': conclusion}]])
+            self.assertIn('checks', str(error.exception))
+
+    def test_ci_never_finishes_or_never_starts_fails_closed(self):
+        for runs in ([], [{'name': 'checks', 'status': 'queued'}],
+                     [{'name': 'site-path-approval', 'status': 'completed', 'conclusion': 'success'}]):
+            with self.subTest(runs=runs), self.assertRaises(ValueError):
+                self.run_ci([runs])
+
+    def test_trusted_workflow_can_read_checks_and_wait(self):
+        workflow = (ROOT / '.github/workflows/protect-prod-sites.yml').read_text(encoding='utf-8')
+        self.assertIn('checks: read', workflow)
+        self.assertRegex(workflow, r'timeout-minutes: (?:1[89]|[2-9]\d)')
 
     def test_status_rejects_invalid_target(self):
         with self.assertRaises(ValueError):
