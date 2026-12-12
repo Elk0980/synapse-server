@@ -237,6 +237,8 @@ body.mt-modal-open { overflow:hidden; }
 .mt-live__btn[data-live-toggle^="sound"] { order:-1; }
 .view-panel .mt-view button.mt-live__name, .mt-live__name { min-width:0; min-height:44px; overflow-wrap:anywhere; font:inherit; font-size:14px; line-height:1.25; text-align:left; color:inherit; background:none; border:0; border-radius:0; padding:4px 0; cursor:pointer; box-shadow:none; }
 .mt-live__name .muted { font-size:12px; white-space:nowrap; }
+/* specs/354: метка автонарезки «Вырезано: пауза / дубль» или «Оставлено». */
+.mt-live__cut { display:inline-block; font-size:12px; padding:1px 6px; border-radius:999px; border:1px solid currentColor; opacity:.75; white-space:nowrap; }
 .mt-live__row.is-off .mt-live__name { color:var(--muted,#8c97ab); text-decoration:line-through; text-decoration-color:var(--line,#283143); }
 .mt-live__switch { display:flex; gap:4px; }
 .view-panel .mt-view button.mt-live__btn, .mt-view .mt-live__btn { box-sizing:border-box; width:44px; min-width:44px; height:44px; min-height:44px; padding:0; font-size:0; border-radius:8px; }
