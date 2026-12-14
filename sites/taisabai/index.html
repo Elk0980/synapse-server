@@ -265,7 +265,7 @@ footer .wordmark{color:#3a2f22;font-size:18px;display:block;margin-bottom:8px}
 </head>
 <body>
 
-<div id="loader" aria-hidden="true">
+<div id="loader">
   <div class="l-img l-city"></div>
   <div class="l-img l-sea"></div>
   <div class="l-shade"></div>
@@ -324,7 +324,7 @@ footer .wordmark{color:#3a2f22;font-size:18px;display:block;margin-bottom:8px}
   <div class="sc" data-i="1"><div class="bg" style="background-image:url(media/st2.jpg)"></div><div class="bars"></div>
     <div class="stamp red" style="--r:-5deg" data-t-html="st2">По карману?</div>
     <div class="sub" data-t="sb2">Ладно. А по карману ли?</div>
-    <div class="ans" data-t-html="an2">Студии у моря — от 2,1 млн ฿ <span class="ex">пример</span>. Есть рассрочка от застройщика — подберём под ваш бюджет.</div></div>
+    <div class="ans" data-t-html="an2">Студии у моря — от 2,1 млн ฿ <span class="ex">пример</span>. Подберём варианты под ваш бюджет.</div></div>
   <div class="sc" data-i="2"><div class="bg" style="background-image:url(media/st3.jpg)"></div><div class="bars"></div>
     <div class="notif"><i>฿</i><div><b data-t="nt1">Поступление: аренда</b><span data-t="nt2">гости заехали на месяц · пример</span></div></div>
     <div class="stamp gold" style="--r:-4deg" data-t-html="st3">Сдаётся,<br>пока вас нет</div>
@@ -429,7 +429,7 @@ ru:{load:'Загружаем ваш Таиланд…',skip:'Нажмите, ч�
 h1:'Квартира у моря в Паттайе',hsub:'Для жизни, отдыха и сдачи в аренду',s1:'от 2,1 млн ฿',s1t:'стоимость',s2:'до 10%',s2t:'доход от аренды в год',s3:'от 10 лет',s3t:'окупаемость',
 snote:'Цифры — пример. Точный расчёт — по конкретной квартире.',cta:'Подобрать мою квартиру',why:'<span>Почему Паттайя</span>'+'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9l6 6 6-6"/></svg>',
 chap:'Почему Паттайя',st1:'Манго<br>круглый год',sb1:'Почему всех так тянет в Таиланд? За фруктами?',an1:'Море, лето двенадцать месяцев и спокойный ритм. Но фрукты — только начало.',
-st2:'По карману?',sb2:'Ладно. А по карману ли?',an2:'Студии у моря — от 2,1 млн ฿ <span class="ex">пример</span>. Есть рассрочка от застройщика — подберём под ваш бюджет.',
+st2:'По карману?',sb2:'Ладно. А по карману ли?',an2:'Студии у моря — от 2,1 млн ฿ <span class="ex">пример</span>. Подберём варианты под ваш бюджет.',
 nt1:'Поступление: аренда',nt2:'гости заехали на месяц · пример',st3:'Сдаётся,<br>пока вас нет',sb3:'А деньги она приносит?',an3:'Пока вы дома — квартира сдаётся. Доход до 10% в год <span class="ex">пример</span>, точную цифру считаем по конкретному объекту.',
 st4:'Закон<br>о кондо',sb4:'А не отберут?',an4:'Иностранец может владеть квартирой в кондоминиуме на своё имя — в пределах иностранной квоты дома. Проверяем объект и документы до сделки.',
 st5:'Вы там.<br><em>Квартира работает.</em>',sb5:'А если я живу не здесь?',an5:'Поможем со сдачей: заселение гостей, уборка, мелкий ремонт. Условия обсудим под вашу квартиру.',
@@ -474,7 +474,7 @@ en:{load:'Loading your Thailand…',skip:'Tap to skip',nObj:'Properties',nRent:'
 h1:'A seaside apartment in Pattaya',hsub:'To live in, holiday in and rent out',s1:'from ฿2.1M',s1t:'price',s2:'up to 10%',s2t:'rental yield per year',s3:'10+ years',s3t:'payback',
 snote:'Figures are examples. Exact numbers — per specific apartment.',cta:'Find my apartment',why:'<span>Why Pattaya</span>'+'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M6 9l6 6 6-6"/></svg>',
 chap:'Why Pattaya',st1:'Mango<br>all year',sb1:'Why is everyone drawn to Thailand? For the fruit?',an1:'The sea, twelve months of summer and an easy pace. Fruit is only the start.',
-st2:'Affordable?',sb2:'Fine. But can you afford it?',an2:'Seaside studios from ฿2.1M <span class="ex">example</span>. Developer instalment plans available — we match your budget.',
+st2:'Affordable?',sb2:'Fine. But can you afford it?',an2:'Seaside studios from ฿2.1M <span class="ex">example</span>. We’ll match options to your budget.',
 nt1:'Payment: rent',nt2:'guests checked in for a month · example',st3:'It earns<br>while you’re away',sb3:'Does it make money?',an3:'While you’re at home, the apartment is rented out. Up to 10% a year <span class="ex">example</span> — we calculate it per property.',
 st4:'Condo<br>law',sb4:'Can they take it away?',an4:'A foreigner can own a condominium unit in their own name, within the building’s foreign quota. We check the property and documents before the deal.',
 st5:'You’re there.<br><em>The flat works.</em>',sb5:'What if I don’t live here?',an5:'We can help with renting out: guest check-in, cleaning, small repairs. Terms agreed per apartment.',
@@ -622,7 +622,7 @@ function freezeTo(id){
   $('#fzw').textContent=id==='rent'?t('freezeRent'):t('freezeObj');
   fz.classList.add('on');
   setTimeout(function(){fz.classList.add('open')},650);
-  setTimeout(function(){target.scrollIntoView({behavior:'auto'});},1500);
+  setTimeout(function(){var h=document.documentElement;h.style.scrollBehavior='auto';window.scrollTo(0,target.getBoundingClientRect().top+window.scrollY);h.style.scrollBehavior='';},1500);
   setTimeout(function(){fz.style.transition='opacity .5s';fz.style.opacity='0'},1600);
   setTimeout(function(){fz.className='';fz.style.opacity='';fz.style.transition='';freezing=false;playHv()},2150);
 }
@@ -691,7 +691,7 @@ var IMG2=['sec-rent','st3','st2','sec-objects'];
 function renderQuiz(){
   var c=$('#qcard');c.replaceChildren();
   if(Q.done){
-    var d=el('div','q-done');d.append(el('div','eyebrow','TAISABAI'),el('h3',null,Q.failed?'':t('doneH')),el('p','lead',Q.failed?t('failP'):t('doneP')));
+    var d=el('div','q-done');d.append(el('div','eyebrow','TAISABAI'));if(!Q.failed)d.appendChild(el('h3',null,t('doneH')));d.append(el('p','lead',Q.failed?t('failP'):t('doneP')));
     var b=el('a','btn-gold',t('doneB'));b.href=TG;b.target='_blank';b.rel='noopener';d.appendChild(b);c.appendChild(d);hideThought();return;
   }
   c.appendChild(el('div','q-note',t('qNote')));
@@ -745,8 +745,15 @@ function utm(){var p=new URLSearchParams(location.search),o={};['utm_source','ut
 function sendLead(name,contact,channel,comment){
   var body=Object.assign({companyCode:'taisabai',name:name.slice(0,120),contact:contact.slice(0,120),channel:channel,comment:comment.slice(0,1500),
     page:location.pathname,landingPage:location.href.slice(0,500),referrer:document.referrer?document.referrer.slice(0,500):undefined,tag:'site-'+L},utm());
-  return fetch('/api/leads',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-    .then(function(r){return r.ok}).catch(function(){return false});
+  var json=JSON.stringify(body);
+  // Свой маршрут /api/leads; пока его нет в Caddy этого домена — общий приём заявок CRM на synapse.
+  return fetch('/api/leads',{method:'POST',headers:{'Content-Type':'application/json'},body:json})
+    .then(function(r){if(r.ok)return true;if(r.status===404||r.status===405)return viaCrm(json);return false})
+    .catch(function(){return viaCrm(json)});
+}
+function viaCrm(json){
+  return fetch('https://synapse.synapsebusiness.ru/leads',{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain'},body:json})
+    .then(function(){return true}).catch(function(){return false});
 }
 $('#ff').addEventListener('submit',function(e){
   e.preventDefault();var n=$('#fn').value.trim(),c=$('#fc').value.trim(),er=$('#ferr');
