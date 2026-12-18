@@ -6,10 +6,10 @@ const fail=(status,message,code)=>{throw Object.assign(Error(message),{status,..
 const REEL=/^\/autoposting\/reels(?:\/(\d+)(?:\/(edits|publication|archive|restore|requests|live-edit)(?:\/(\d+)\/(cancel))?)?)?$/;
 /* specs/231-lena-materials-requests: просьбы агенту с ролика (requests), «живой монтаж» (live-edit) и служебные маршруты агента:
    очередь просьб, ответ со статусом, отрезки версии. Права те же: чтение — autoposting.view, изменение — autoposting.edit. */
-const INTERNAL_REQUESTS=/^\/internal\/reel-materials\/(?:(requests)|requests\/(\d+)\/(reply)|reels\/(\d+)\/versions\/(\d+)\/(segments))$/;
+const INTERNAL_REQUESTS=/^\/internal\/reel-materials\/(?:(requests)|requests\/(\d+)\/(reply)|reels\/(\d+)\/versions\/(\d+)\/(segments|autocut))$/;
 /* specs/224-content-archive: убрать/вернуть ролик и отдельную версию. Право — правка контента компании (autoposting.edit). */
 /* specs/233: разметка версии по фразам (segments) из кабинета — то же право autoposting.edit и та же проверка компании. */
-const VERSION_ARCHIVE=/^\/autoposting\/reels\/(\d+)\/versions\/(\d+)\/(archive|restore|segments)$/;
+const VERSION_ARCHIVE=/^\/autoposting\/reels\/(\d+)\/versions\/(\d+)\/(archive|restore|segments|autocut)$/;
 const INTERNAL=/^\/internal\/reel-materials\/(?:(queue|hugh-log)|edits\/(\d+)\/(claim)|reels\/(\d+)\/(versions))$/;
 function createReelMaterialsHandler({materials,companyModuleContext,readJson,send,trustedService}){
   return async function handle(request,response,url){
@@ -58,6 +58,7 @@ function createReelMaterialsHandler({materials,companyModuleContext,readJson,sen
       if(agent[1]){if(request.method!=='GET')fail(405,'Метод не поддерживается');result=materials.requestQueue(code||null);}
       else if(request.method!=='POST')fail(405,'Метод не поддерживается');
       else if(agent[3])result=materials.replyRequest(code,Number(agent[2]),await readJson(request),request.headers['x-agent-name']);
+      else if(agent[6]==='autocut')result=await materials.autocut(code,Number(agent[4]),Number(agent[5]),await readJson(request));
       else result=materials.setSegments(code,Number(agent[4]),Number(agent[5]),await readJson(request));
       send(response,200,result,headers);return true;
     }
@@ -79,7 +80,9 @@ function createReelMaterialsHandler({materials,companyModuleContext,readJson,sen
       if(request.method!=='POST')fail(405,'Метод не поддерживается');
       const {identity,company}=companyModuleContext(request,url.searchParams.get('companyCode'),'autoposting.edit');
       const body=await readJson(request),[,reel,version,action]=versionArchive;
-      const result=action==='segments'?materials.setSegments(company.code,Number(reel),Number(version),body)
+      /* specs/354: автонарезка — то же право и та же проверка компании, что у записи разметки. */
+      const result=action==='autocut'?await materials.autocut(company.code,Number(reel),Number(version),body)
+        :action==='segments'?materials.setSegments(company.code,Number(reel),Number(version),body)
         :materials[action==='archive'?'archiveVersion':'restoreVersion'](company.code,Number(reel),Number(version),body,identity);
       send(response,200,result,headers);return true;
     }
