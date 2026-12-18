@@ -93,8 +93,8 @@ footer p{margin:6px 0}
 
 <div class="wrap">
  <header class="top">
-  <div class="logo"><span class="unconf">Название компании</span><small>Банкротство граждан · Иркутск</small></div>
-  <a class="tel" href="#quiz"><span class="unconf">Написать в WhatsApp / Telegram / Max</span></a>
+  <div class="logo">Центр банкротства и правовой помощи<small>Банкротство граждан · Иркутск</small></div>
+  <a class="tel" href="#quiz">Написать в WhatsApp, Telegram, Max<br><span class="unconf">+7 914 881-78-41</span></a>
  </header>
 </div>
 
@@ -102,13 +102,13 @@ footer p{margin:6px 0}
 <section class="hero" style="padding-top:12px">
  <div class="wrap hero-grid">
   <div>
-   <h1>Долги стали неподъёмными? Проверим, подходит ли вам банкротство</h1>
-   <p class="lead">Ответьте на 3 вопроса. Мы свяжемся с вами в мессенджере и честно скажем, какой путь возможен: через суд, бесплатно через МФЦ или без банкротства.</p>
+   <h1>Банкротство физических лиц в Иркутске: проверим, подходит ли оно вам</h1>
+   <p class="lead">Ответьте на 2 вопроса. Мы свяжемся с вами в мессенджере и честно скажем, какой путь возможен: через суд, бесплатно через МФЦ или без банкротства.</p>
    <ul class="ticks">
-    <li>Консультация бесплатно, ни к чему не обязывает</li>
+    <li>Консультация бесплатная</li>
     <li>Скажем о последствиях до того, как вы что-то подпишете</li>
-    <li>Ведём дело на каждом этапе: от консультации до решения суда</li>
-    <li>Стоимость от 180 000 ₽, оплата частями: первый взнос 60–75 тыс. ₽, остаток в рассрочку</li>
+    <li>Ведём дело от консультации до полного завершения процедуры банкротства</li>
+    <li>Стоимость от 180 000 ₽. Доступна рассрочка платежей. Первый взнос от 60 000 до 75 000 ₽ в зависимости от сложности ситуации</li>
    </ul>
   </div>
 
@@ -116,38 +116,28 @@ footer p{margin:6px 0}
    <form id="lead-form" novalidate>
     <div class="bar"><i id="bar"></i></div>
     <div class="step on" data-step="1">
-     <h2>Сколько вы должны всего?</h2>
-     <div class="step-n">Вопрос 1 из 3</div>
+     <h2>Какова общая сумма ваших денежных обязательств?</h2>
+     <div class="step-n">Вопрос 1 из 2</div>
      <div class="opts">
-      <button type="button" class="opt" data-q="debt" data-v="до 300 тыс.">до 300 тыс. ₽</button>
-      <button type="button" class="opt" data-q="debt" data-v="300–500 тыс.">300–500 тыс. ₽</button>
-      <button type="button" class="opt" data-q="debt" data-v="500 тыс.–1 млн">500 тыс. – 1 млн ₽</button>
-      <button type="button" class="opt" data-q="debt" data-v="больше 1 млн">больше 1 млн ₽</button>
+      <button type="button" class="opt" data-q="debt" data-v="до 500 тыс.">до 500 тыс. ₽</button>
+      <button type="button" class="opt" data-q="debt" data-v="500 тыс.–1 млн">от 500 тыс. до 1 млн ₽</button>
+      <button type="button" class="opt" data-q="debt" data-v="1–3 млн">от 1 до 3 млн ₽</button>
+      <button type="button" class="opt" data-q="debt" data-v="больше 3 млн">больше 3 млн ₽</button>
+      <button type="button" class="opt" data-q="debt" data-v="не знаю точно">Пока не знаю точно</button>
      </div>
     </div>
     <div class="step" data-step="2">
-     <h2>Какое имущество у вас есть?</h2>
-     <div class="step-n">Вопрос 2 из 3</div>
+     <h2>Что у вас в собственности?</h2>
+     <div class="step-n">Вопрос 2 из 2</div>
      <div class="opts">
-      <button type="button" class="opt" data-q="property" data-v="только единственное жильё или ничего">Только единственное жильё или ничего</button>
-      <button type="button" class="opt" data-q="property" data-v="ипотека">Квартира в ипотеке</button>
-      <button type="button" class="opt" data-q="property" data-v="автомобиль">Автомобиль</button>
-      <button type="button" class="opt" data-q="property" data-v="другая недвижимость">Ещё одна квартира, дом, участок</button>
+      <button type="button" class="opt" data-q="property" data-v="движимое и недвижимое">Есть и движимое, и недвижимое имущество</button>
+      <button type="button" class="opt" data-q="property" data-v="только движимое">Есть только движимое имущество</button>
+      <button type="button" class="opt" data-q="property" data-v="только недвижимое">Есть только недвижимое имущество</button>
+      <button type="button" class="opt" data-q="property" data-v="нет имущества">Я не являюсь собственником никакого имущества</button>
      </div>
      <button type="button" class="back" data-back>← Назад</button>
     </div>
     <div class="step" data-step="3">
-     <h2>Что сейчас с долгами?</h2>
-     <div class="step-n">Вопрос 3 из 3</div>
-     <div class="opts">
-      <button type="button" class="opt" data-q="status" data-v="плачу, но уже тяжело">Плачу, но уже тяжело</button>
-      <button type="button" class="opt" data-q="status" data-v="есть просрочки, звонят коллекторы">Есть просрочки, звонят коллекторы</button>
-      <button type="button" class="opt" data-q="status" data-v="суд или приставы">Уже суд или приставы</button>
-      <button type="button" class="opt" data-q="status" data-v="не знаю">Сложно сказать</button>
-     </div>
-     <button type="button" class="back" data-back>← Назад</button>
-    </div>
-    <div class="step" data-step="4">
      <h2>Куда вам написать?</h2>
      <div class="step-n">Свяжемся в удобном мессенджере и разберём вашу ситуацию. Можно и онлайн-созвон.</div>
      <label class="f" for="f-name">Имя</label>
@@ -161,7 +151,7 @@ footer p{margin:6px 0}
      <div class="note" id="f-msg" role="status" aria-live="polite"></div>
      <button type="button" class="back" data-back>← Назад</button>
     </div>
-    <div class="step" data-step="5">
+    <div class="step" data-step="4">
      <h2>Заявка принята</h2>
      <p>Мы напишем вам в выбранный мессенджер <span class="unconf">в течение 15 минут в рабочее время</span>. Подготовьте, если есть: список кредиторов и примерные суммы.</p>
     </div>
@@ -175,9 +165,9 @@ footer p{margin:6px 0}
   <h2 class="s">Кому банкротство может подойти</h2>
   <p class="sub">Решение принимает арбитражный суд или МФЦ, а не юрист. Мы заранее оценим шансы и риски. Работаем только с физическими лицами. Не берём тех, у кого процедура банкротства уже идёт.</p>
   <div class="cards c3">
-   <div class="card"><h3>Платить больше нечем</h3><p>Платежи по кредитам больше половины дохода, и долг только растёт.</p></div>
-   <div class="card"><h3>Нет ценного имущества</h3><p>Единственное жильё по закону не продают, если оно не в ипотеке.</p></div>
-   <div class="card"><h3>Приставы уже взыскивают</h3><p>Если исполнительное производство окончено ни с чем, возможен бесплатный путь через МФЦ.</p></div>
+   <div class="card"><h3>Сложно исполнять обязательства</h3><p>Вы не можете в полном объёме исполнять денежные обязательства перед кредиторами. <span class="unconf">Формулировка на согласовании</span></p></div>
+   <div class="card"><h3>Недостаточно имущества</h3><p>Имущества не хватает для расчётов с кредиторами. Единственное жильё по закону не продают, если оно не в ипотеке.</p></div>
+   <div class="card"><h3>Исполнительное производство окончено</h3><p>Если оно окончено из-за отсутствия имущества для взыскания, возможна внесудебная процедура через МФЦ. Проверим, подходит ли она вам.</p></div>
   </div>
  </div>
 </section>
@@ -185,13 +175,13 @@ footer p{margin:6px 0}
 <section id="how">
  <div class="wrap">
   <h2 class="s">Как это проходит</h2>
-  <p class="sub">Обычно процедура длится <span class="unconf">6–12 месяцев</span>. Точный срок зависит от суда и вашей ситуации.</p>
+  <p class="sub">Обычно процедура длится от 8 до 15 месяцев.</p>
   <div class="steps">
-   <div class="card"><h3>Консультация</h3><p>Разбираем долги, доход и имущество. Говорим честно, если банкротство вам не нужно.</p></div>
+   <div class="card"><h3>Консультация</h3><p>Разбираем, какие у вас есть кредитные обязательства, доход и имущество. Говорим честно, если банкротство вам не нужно.</p></div>
    <div class="card"><h3>Документы</h3><p>Собираем справки и выписки. Большую часть запросим сами.</p></div>
    <div class="card"><h3>Заявление в суд</h3><p>Подаём в Арбитражный суд Иркутской области.</p></div>
    <div class="card"><h3>Процедура</h3><p>Финансовый управляющий проверяет имущество и сделки, ведёт переписку с кредиторами.</p></div>
-   <div class="card"><h3>Решение суда</h3><p>Суд решает, освободить ли от долгов. Есть долги, которые не списываются.</p></div>
+   <div class="card"><h3>Решение суда</h3><p>Суд принимает решение по вашему делу. Часть обязательств сохраняется по закону.</p></div>
   </div>
  </div>
 </section>
@@ -217,7 +207,7 @@ footer p{margin:6px 0}
     <li>3 года нельзя руководить компанией.</li>
     <li>Имущество, кроме единственного жилья и вещей первой необходимости, могут продать.</li>
     <li>Сделки за последние 3 года проверяют и могут оспорить.</li>
-    <li>Не списываются алименты, возмещение вреда здоровью, субсидиарная ответственность и долги, скрытые от суда.</li>
+    <li>Сохраняются алименты, возмещение вреда здоровью, субсидиарная ответственность и обязательства, о которых не сообщили суду.</li>
    </ul>
    <p style="margin-top:14px"><b>Предварительно обратитесь к своему кредитору и в МФЦ.</b> Возможно, вам подойдёт реструктуризация или бесплатное внесудебное банкротство.</p>
   </div>
@@ -238,18 +228,18 @@ footer p{margin:6px 0}
  <div class="wrap">
   <h2 class="s">Частые вопросы</h2>
   <details><summary>Заберут ли квартиру?</summary><p>Единственное жильё не продают, если оно не в залоге у банка. Ипотечную квартиру могут продать, если не договориться с банком. Разберём ваш случай на консультации.</p></details>
-  <details><summary>Можно ли бесплатно через МФЦ?</summary><p>Да, если сумма долга в пределах, установленных законом, и приставы окончили взыскание, потому что взыскать нечего. Проверим, подходите ли вы, и если да, скажем об этом.</p></details>
+  <details><summary>Можно ли бесплатно через МФЦ?</summary><p>Да, если общая сумма обязательств в пределах, установленных законом, и исполнительное производство окончено из-за отсутствия имущества для взыскания. Проверим, подходите ли вы, и если да, скажем об этом.</p></details>
   <details><summary>Узнают ли на работе?</summary><p>Сведения о банкротстве публикуются в открытом реестре (ЕФРСБ). Отдельно работодателю никто не сообщает, но если есть удержания по зарплате, бухгалтерия получит документы.</p></details>
-  <details><summary>Гарантируете ли вы списание долгов?</summary><p>Нет. Решение принимает суд, и никто не вправе гарантировать результат. Мы оценим риски заранее и честно скажем, если шансы низкие.</p></details>
-  <details><summary>Сколько длится процедура?</summary><p>Обычно <span class="unconf">6–12 месяцев</span>, при сложном имуществе дольше.</p></details>
+  <details><summary>Гарантируете ли вы результат?</summary><p>Нет. Решение принимает суд, и никто не вправе гарантировать результат. Мы оценим риски заранее и честно скажем, если шансы низкие.</p></details>
+  <details><summary>Сколько длится процедура?</summary><p>Обычно от 8 до 15 месяцев.</p></details>
  </div>
 </section>
 
 <section>
  <div class="wrap">
   <div class="final">
-   <div><h2 class="s" style="color:#fff">Не уверены, что вам это нужно?</h2><p>Это нормально. Позвоните или оставьте заявку. Консультация бесплатная. Если банкротство вам не подходит, так и скажем.</p></div>
-   <div><a class="btn" href="#quiz">Пройти 3 вопроса</a></div>
+   <div><h2 class="s" style="color:#fff">Не уверены, что вам это нужно?</h2><p>Это нормально. Напишите нам или оставьте заявку. Консультация бесплатная. Если банкротство вам не подходит, так и скажем.</p></div>
+   <div><a class="btn" href="#quiz">Пройти 2 вопроса</a></div>
   </div>
  </div>
 </section>
@@ -258,12 +248,12 @@ footer p{margin:6px 0}
 <footer>
  <div class="wrap">
   <p><b>Банкротство влечёт негативные последствия, в том числе ограничения на получение кредита и повторное банкротство в течение пяти лет. Предварительно обратитесь к своему кредитору и в МФЦ.</b></p>
-  <p><span class="unconf">ИП/ООО «…», ИНН …, ОГРН …, адрес</span></p>
+  <p>Центр банкротства и правовой помощи · <span class="unconf">ИП/ООО «…», ИНН …, ОГРН …, адрес</span></p>
   <p id="privacy"><a href="#" class="unconf">Политика обработки персональных данных</a></p>
  </div>
 </footer>
 
-<div class="sticky"><a class="btn" href="#quiz">Проверить за 3 вопроса</a></div>
+<div class="sticky"><a class="btn" href="#quiz">Проверить за 2 вопроса</a></div>
 
 <script>
 (function(){
@@ -271,7 +261,7 @@ footer p{margin:6px 0}
  var CFG={endpoint:'/api/leads',companyCode:''};
  var form=document.getElementById('lead-form'),bar=document.getElementById('bar'),msg=document.getElementById('f-msg');
  var steps=[].slice.call(form.querySelectorAll('.step')),cur=1,ans={};
- function go(n){cur=n;steps.forEach(function(s){s.classList.toggle('on',+s.dataset.step===n)});bar.style.width=Math.min(n,4)*25+'%';}
+ function go(n){cur=n;steps.forEach(function(s){s.classList.toggle('on',+s.dataset.step===n)});bar.style.width=Math.min(n,3)*33.3+'%';}
  form.addEventListener('click',function(e){
   var o=e.target.closest('.opt');if(o){ans[o.dataset.q]=o.dataset.v;go(cur+1);if(window.ym&&cur===2)try{ym(0,'reachGoal','quiz_start')}catch(_){}return;}
   if(e.target.closest('[data-back]'))go(Math.max(1,cur-1));
@@ -288,7 +278,7 @@ footer p{margin:6px 0}
    name:name,contact:document.getElementById('f-phone').value.trim(),companyCode:CFG.companyCode,
    channel:'Квиз банкротство',source:q.get('utm_source')||'Сайт банкротство',tag:'quiz',page:location.pathname,landingPage:location.href,
    referrer:document.referrer||undefined,comment:'Мессенджер: '+messenger+'; долг: '+(ans.debt||'—')+'; имущество: '+(ans.property||'—')+'; ситуация: '+(ans.status||'—')})})
-  .then(function(r){if(r.status!==200&&r.status!==201)throw 0;go(5);})
+  .then(function(r){if(r.status!==200&&r.status!==201)throw 0;go(4);})
   .catch(function(){btn.disabled=false;msg.textContent='Не отправилось. Попробуйте ещё раз чуть позже.';});
  });
 })();
