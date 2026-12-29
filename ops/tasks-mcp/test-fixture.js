@@ -24,7 +24,7 @@ async function unusedPort() {
   return port;
 }
 
-async function startFixture({installDocuments = true, installArchive = false,watchdogMode='observe',agentId=null,claudeAgentId=0} = {}) {
+async function startFixture({installDocuments = true, installArchive = false,watchdogMode='observe',agentId=null,claudeAgentId=0,agentCredentials=null} = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'tasks-mcp-integration-'));
   const key = randomBytes(32).toString('hex');
   const token = randomBytes(32).toString('hex');
@@ -132,6 +132,7 @@ async function startFixture({installDocuments = true, installArchive = false,wat
     const { createTasksMcpServer, loadConfig } = require('./server');
     const config = loadConfig({ PORT: '8080', CRM_URL: crmUrl, CRM_API_KEY: key,
       TASKS_MCP_TOKEN: token, TASKS_MCP_OWNER_ID: '1',...(agentId?{TASKS_MCP_AGENT_ID:String(agentId)}:{}),
+      ...(agentCredentials?{TASKS_MCP_AGENT_CREDENTIALS:JSON.stringify(agentCredentials)}:{}),
       TASKS_MCP_PROJECTS: 'synapse-business,palitra-love',
       TASKS_MCP_PUBLIC_ORIGIN: 'https://tasks.example.test', TASKS_MCP_DOCS_DIR: docs });
     const mcp = createTasksMcpServer(config);
