@@ -27,12 +27,14 @@ function limitedCrm(config, callCrm) {
       const project = args.project || (config.projects.length === 1 ? config.projects[0] : '');
       if (!config.projects.includes(project)) fail(404, 'Проект не найден');
       const {overview:_overview, ...rest} = args;
+      if (rest.parent_id) await readTask({task_id:rest.parent_id, comments_limit:1, subtasks_limit:1});
       const data = await callCrm(name, {...rest, project});
       return {tasks:(data.tasks || []).filter(inScope), pagination:data.pagination};
     }
     if (name === 'task_get') return readTask(args);
     await readTask({task_id:args.task_id, comments_limit:1, subtasks_limit:1});
-    return callCrm(name, args);
+    // Автор не берётся из запроса: иначе внешний помощник мог бы подписаться чужим именем.
+    return callCrm(name, {...args, author:`Внешний помощник №${config.agentId}`});
   };
 }
 
@@ -61,7 +63,7 @@ function loadConfig(env = process.env) {
       if(!Array.isArray(scope)||!scope.length||new Set(scope).size!==scope.length||scope.some(v=>!projects.includes(v)))throw Error();
       // Ограниченный ключ: явный список инструментов и строгие проекты без общих synapse/synapse-business.
       if(c.tools!==undefined&&(c.projects===undefined||!Array.isArray(c.tools)||!c.tools.length||new Set(c.tools).size!==c.tools.length||
-        c.tools.some(v=>!LIMITED_TOOLS.includes(v))||c.tools.includes('task_comment')&&!c.tools.includes('task_get')))throw Error();
+        scope.some(v=>v==='synapse'||v==='synapse-business')||c.tools.some(v=>!LIMITED_TOOLS.includes(v))||c.tools.includes('task_comment')&&!c.tools.includes('task_get')))throw Error();
       seen.add(c.token);return Object.freeze({token:c.token,agentId:c.agentId,projects:Object.freeze([...scope]),
         ...(c.tools?{tools:Object.freeze([...c.tools])}:{})});
     });

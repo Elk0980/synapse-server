@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {loadConfig, createTasksMcpServer} = require('./server.js');
 const owner = 'fixture-owner-token-for-tests-0000000001', limited = 'fixture-limited-token-for-tests-00000002';
-const env = {TASKS_MCP_TOKEN:owner, TASKS_MCP_OWNER_ID:'7', TASKS_MCP_PROJECTS:'alpha,beta', CRM_API_KEY:'fixture-crm-key'};
+const env = {TASKS_MCP_TOKEN:owner, TASKS_MCP_OWNER_ID:'7', TASKS_MCP_PROJECTS:'alpha,beta,synapse-business', CRM_API_KEY:'fixture-crm-key'};
 const make = extra => loadConfig({...env, TASKS_MCP_AGENT_CREDENTIALS:JSON.stringify([{token:limited, agentId:2, projects:['alpha'], tools:['tasks_list','task_get','task_comment'], ...extra}])});
 const DB = {1:'alpha', 2:'synapse-business', 3:'beta', 4:'', 5:'synapse'};
 
@@ -45,6 +45,9 @@ test('ограниченный ключ видит только свой про�
   }
   assert.equal(calls.filter(([n]) => n === 'task_comment').length, 0);
   assert.equal((await call('task_comment', {task_id:1, author:'x', text:'y'})).result.structuredContent.comment.id, 9);
+  assert.equal(calls.at(-1)[1].author, 'Внешний помощник №2');
+  for (const parent_id of [2,3,4,5]) assert.equal((await call('tasks_list', {parent_id})).result.structuredContent.error.status, 404);
+  assert.deepEqual((await call('tasks_list', {parent_id:1})).result.structuredContent.tasks.map(v => v.id), [1]);
   for (const name of ['task_update','task_create','agent_launch','doc_read','session_start','agents_list','archive_list']) {
     const before = calls.length, r = await call(name, {task_id:1});
     assert.ok(r.error || r.result?.isError, name); assert.equal(calls.length, before, name);
@@ -54,7 +57,7 @@ test('ограниченный ключ видит только свой про�
 });
 
 test('ошибочная настройка ограниченного ключа не запускает сервис', () => {
-  for (const bad of [{tools:[]}, {tools:['task_update']}, {tools:['agent_launch']}, {tools:['task_comment']}, {projects:undefined}, {projects:['other']}, {extra:1}])
+  for (const bad of [{tools:[]}, {tools:['task_update']}, {tools:['agent_launch']}, {tools:['task_comment']}, {projects:undefined}, {projects:['other']}, {projects:['synapse-business']}, {extra:1}])
     assert.throws(() => make(bad), /bindings/, JSON.stringify(bad));
 });
 
@@ -73,6 +76,7 @@ test('настоящая CRM: ограниченный ключ не видит 
   assert.equal((await call('task_get', {task_id:mine.id})).title, 'своя');
   assert.equal((await call('task_get', {task_id:foreign.id})).error.status, 404);
   assert.equal((await call('task_comment', {task_id:foreign.id, author:'GPT', text:'нет'})).error.status, 404);
-  assert.ok((await call('task_comment', {task_id:mine.id, author:'GPT', text:'да'})).comment);
+  assert.ok((await call('task_comment', {task_id:mine.id, author:'Влад', text:'да'})).comment);
+  assert.deepEqual((await call('task_get', {task_id:mine.id})).comments.map(v => v.author), ['Внешний помощник №2']);
   assert.equal((await f.call('task_get', {task_id:foreign.id})).data.comments.length, 0);
 });
