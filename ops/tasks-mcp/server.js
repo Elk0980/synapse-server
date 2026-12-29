@@ -11,6 +11,33 @@ const MAX_BODY_BYTES = 128 * 1024;
 const MAX_CRM_RESPONSE_BYTES = 32 * 1024 * 1024;
 const fail = (status, message) => { throw Object.assign(new Error(message), {status}); };
 
+const LIMITED_TOOLS = Object.freeze(['tasks_list', 'task_get', 'task_comment']);
+
+// CRM всегда добавляет к области общие проекты, поэтому ограниченный ключ проверяется здесь, до ответа клиенту.
+function limitedCrm(config, callCrm) {
+  const inScope = task => config.projects.includes(String(task?.company_code || '').trim().toLowerCase());
+  const readTask = async args => {
+    const task = await callCrm('task_get', args);
+    if (!inScope(task)) fail(404, 'Задача не найдена');
+    return {...task, subtasks:(task.subtasks || []).filter(inScope)};
+  };
+  return async (name, args) => {
+    if (!config.tools.includes(name)) fail(404, 'Инструмент не найден');
+    if (name === 'tasks_list') {
+      const project = args.project || (config.projects.length === 1 ? config.projects[0] : '');
+      if (!config.projects.includes(project)) fail(404, 'Проект не найден');
+      const {overview:_overview, ...rest} = args;
+      if (rest.parent_id) await readTask({task_id:rest.parent_id, comments_limit:1, subtasks_limit:1});
+      const data = await callCrm(name, {...rest, project});
+      return {tasks:(data.tasks || []).filter(inScope), pagination:data.pagination};
+    }
+    if (name === 'task_get') return readTask(args);
+    await readTask({task_id:args.task_id, comments_limit:1, subtasks_limit:1});
+    // Автор не берётся из запроса: иначе внешний помощник мог бы подписаться чужим именем.
+    return callCrm(name, {...args, author:`Внешний помощник №${config.agentId}`});
+  };
+}
+
 function loadConfig(env = process.env) {
   const port = Number(env.PORT || 8080);
   const ownerId = Number(env.TASKS_MCP_OWNER_ID);
@@ -30,11 +57,15 @@ function loadConfig(env = process.env) {
     if(!Array.isArray(input)||input.length>100)throw Error();
     const seen=new Set([token]);
     agentCredentials=input.map(c=>{
-      if(!c||typeof c!=='object'||Object.keys(c).some(k=>!['token','agentId','projects'].includes(k))||
+      if(!c||typeof c!=='object'||Object.keys(c).some(k=>!['token','agentId','projects','tools'].includes(k))||
         !/^[a-zA-Z0-9_-]{32,256}$/.test(c.token||'')||seen.has(c.token)||!Number.isSafeInteger(c.agentId)||c.agentId<1)throw Error();
       const scope=c.projects===undefined?projects:c.projects;
       if(!Array.isArray(scope)||!scope.length||new Set(scope).size!==scope.length||scope.some(v=>!projects.includes(v)))throw Error();
-      seen.add(c.token);return Object.freeze({token:c.token,agentId:c.agentId,projects:Object.freeze([...scope])});
+      // Ограниченный ключ: явный список инструментов и строгие проекты без общих synapse/synapse-business.
+      if(c.tools!==undefined&&(c.projects===undefined||!Array.isArray(c.tools)||!c.tools.length||new Set(c.tools).size!==c.tools.length||
+        scope.some(v=>v==='synapse'||v==='synapse-business')||c.tools.some(v=>!LIMITED_TOOLS.includes(v))||c.tools.includes('task_comment')&&!c.tools.includes('task_get')))throw Error();
+      seen.add(c.token);return Object.freeze({token:c.token,agentId:c.agentId,projects:Object.freeze([...scope]),
+        ...(c.tools?{tools:Object.freeze([...c.tools])}:{})});
     });
   } catch {throw new Error('Некорректные credential bindings агентов');}
   let crmUrl, publicOrigin;
@@ -108,10 +139,12 @@ function crmClient(config, fetchImpl = fetch) {
 }
 
 function mcpServer(config, callCrm, revisions) {
+  if (config.tools) callCrm = limitedCrm(config, callCrm);
   const server = new McpServer({name:'synapse-tasks', version:'1.0.0'}, {
-    instructions:'Единый реестр задач Owner. Начните с session_start, прочитайте карту через doc_read, обновляйте задачи и завершайте session_end.'
+    instructions:config.tools ? `Ограниченный доступ к задачам проектов: ${config.projects.join(', ')}.` :
+      'Единый реестр задач Owner. Начните с session_start, прочитайте карту через doc_read, обновляйте задачи и завершайте session_end.'
   });
-  for (const tool of TOOLS) {
+  for (const tool of config.tools ? TOOLS.filter(tool => config.tools.includes(tool.name)) : TOOLS) {
     server.registerTool(tool.name, {description:tool.description, inputSchema:tool.inputSchema}, async args => {
       try {
         let result;
